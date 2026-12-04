@@ -28,8 +28,8 @@ def run(conn):
     ytd_base = int(datetime(datetime.now(timezone.utc).year, 1, 1, tzinfo=timezone.utc).timestamp()) - 86400
     eps = [dict(r) for r in conn.execute("SELECT * FROM pool_epochs WHERE end_ts IS NULL")]
     ts = now_iso()
-    for proto in ("v3", "v2"):
-        group = [e for e in eps if e["protocol"] == proto]
+    for proto in ("v3", "v2"):     # PancakeSwap-pool tokens use the Uniswap v3 token entity (token-level daily price)
+        group = [e for e in eps if (e["protocol"] if e["protocol"] == "v2" else "v3") == proto]
         for i in range(0, len(group), 5):
             chunk = group[i:i + 5]
             try:

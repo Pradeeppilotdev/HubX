@@ -107,3 +107,80 @@ CREATE TABLE IF NOT EXISTS kv (
 CREATE TABLE IF NOT EXISTS errors (
   id INTEGER PRIMARY KEY AUTOINCREMENT, job TEXT, source TEXT NOT NULL, message TEXT, ts TEXT NOT NULL
 );
+
+-- ================= Step 2: pot discovery + signals =================
+CREATE TABLE IF NOT EXISTS gmgn_runs (
+  id INTEGER PRIMARY KEY AUTOINCREMENT, ts TEXT NOT NULL, calls_ok INTEGER, calls_failed INTEGER,
+  tokens INTEGER, filters TEXT, status TEXT, notes TEXT, source TEXT NOT NULL
+);
+-- Every ranking provenance: one row per (run, window, metric, token).
+CREATE TABLE IF NOT EXISTS gmgn_obs (
+  run_id INTEGER NOT NULL, window TEXT NOT NULL, metric TEXT NOT NULL, order_by TEXT NOT NULL, rank INTEGER NOT NULL,
+  token TEXT NOT NULL, symbol TEXT, price REAL, volume REAL, swaps INTEGER, buys INTEGER, sells INTEGER,
+  liquidity REAL, market_cap REAL, holder_count INTEGER, top10_rate REAL, price_change REAL,
+  is_honeypot INTEGER, buy_tax REAL, sell_tax REAL, creation_ts INTEGER, launchpad_platform TEXT,
+  observed_ts INTEGER NOT NULL, source TEXT NOT NULL, ts TEXT NOT NULL,
+  PRIMARY KEY (run_id, window, metric, token)
+);
+-- Every factory-verified pool found for a candidate token (runner-ups persisted).
+CREATE TABLE IF NOT EXISTS venue_pools (
+  pool TEXT PRIMARY KEY, venue TEXT NOT NULL, factory TEXT NOT NULL, fee_tier INTEGER,
+  token TEXT NOT NULL, quote TEXT NOT NULL, token_is0 INTEGER NOT NULL,
+  token_decimals INTEGER, quote_decimals INTEGER,
+  liq_usd REAL, price_usd REAL, price_quote REAL, token_bal REAL, quote_bal REAL,
+  created_ts INTEGER, created_block INTEGER, created_source TEXT,
+  swaps24 INTEGER, vol24_usd REAL, stats_source TEXT, last_swap_ts INTEGER,
+  checked_ts INTEGER NOT NULL, source TEXT NOT NULL, ts TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS venue_pools_token ON venue_pools(token);
+CREATE TABLE IF NOT EXISTS fresh_pools (
+  pool TEXT PRIMARY KEY, venue TEXT NOT NULL, factory TEXT NOT NULL, token0 TEXT, token1 TEXT, fee_tier INTEGER,
+  created_block INTEGER NOT NULL, created_ts INTEGER, tx_hash TEXT, source TEXT NOT NULL, ts TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS security_cache (
+  token TEXT PRIMARY KEY, status TEXT NOT NULL,       -- PASS | FAIL | UNRESOLVED
+  fail_reasons TEXT, is_honeypot TEXT, cannot_sell_all TEXT, buy_tax REAL, sell_tax REAL,
+  is_blacklisted TEXT, is_mintable TEXT, owner_address TEXT, hidden_owner TEXT, transfer_pausable TEXT,
+  holder_count INTEGER, top10_rate REAL, raw TEXT, fetched_ts INTEGER NOT NULL, source TEXT NOT NULL, ts TEXT NOT NULL
+);
+-- Picker verdict per token per run (pass/fail counts come from here).
+CREATE TABLE IF NOT EXISTS picker_results (
+  run_id INTEGER NOT NULL, token TEXT NOT NULL, symbol TEXT, lane TEXT, passed INTEGER NOT NULL, fail_reasons TEXT,
+  score REAL, pool TEXT, venue TEXT, liq_usd REAL, swaps24 INTEGER, vol24_usd REAL, security TEXT,
+  source TEXT NOT NULL, ts TEXT NOT NULL, PRIMARY KEY (run_id, token)
+);
+CREATE TABLE IF NOT EXISTS pot (
+  token TEXT PRIMARY KEY, symbol TEXT, lane TEXT NOT NULL, kind TEXT NOT NULL,   -- kind: pot | major
+  group_name TEXT, status TEXT NOT NULL,                  -- active | untrusted | removed
+  entered_ts INTEGER NOT NULL, removed_ts INTEGER, remove_reason TEXT,
+  score REAL, absent_runs INTEGER DEFAULT 0, liq_fail_runs INTEGER DEFAULT 0, last_run_id INTEGER,
+  epoch_id TEXT, source TEXT NOT NULL, ts TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS pot_events (
+  id INTEGER PRIMARY KEY AUTOINCREMENT, run_id INTEGER, token TEXT NOT NULL, symbol TEXT,
+  event TEXT NOT NULL, reason TEXT, score REAL, source TEXT NOT NULL, ts TEXT NOT NULL
+);
+-- 2-minute on-chain observations of each tracked pool (price + reserves).
+CREATE TABLE IF NOT EXISTS price_obs (
+  epoch_id TEXT NOT NULL, obs_ts INTEGER NOT NULL, block INTEGER NOT NULL, price_quote REAL, price_usd REAL,
+  token_bal REAL, quote_bal REAL, liq_usd REAL, source TEXT NOT NULL, ts TEXT NOT NULL,
+  PRIMARY KEY (epoch_id, obs_ts)
+);
+CREATE TABLE IF NOT EXISTS funding_hist (
+  coin TEXT NOT NULL, time_ms INTEGER NOT NULL, funding REAL, premium REAL, source TEXT NOT NULL, ts TEXT NOT NULL,
+  PRIMARY KEY (coin, time_ms)
+);
+CREATE TABLE IF NOT EXISTS readings (
+  token TEXT NOT NULL, calc_ts INTEGER NOT NULL, epoch_id TEXT, payload TEXT NOT NULL, source TEXT NOT NULL, ts TEXT NOT NULL,
+  PRIMARY KEY (token, calc_ts)
+);
+CREATE TABLE IF NOT EXISTS wake_state (
+  epoch_id TEXT PRIMARY KEY, state TEXT NOT NULL, promoted_ts INTEGER, h REAL, r REAL, updated_ts INTEGER NOT NULL,
+  source TEXT NOT NULL, ts TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS verdict_history (
+  id INTEGER PRIMARY KEY AUTOINCREMENT, token TEXT NOT NULL, symbol TEXT, label TEXT NOT NULL, prev_label TEXT,
+  call_ts INTEGER NOT NULL, price_at_call REAL, readings TEXT, reason TEXT,
+  price_1h REAL, price_6h REAL, price_24h REAL, ret_1h REAL, ret_6h REAL, ret_24h REAL,
+  source TEXT NOT NULL, ts TEXT NOT NULL
+);

@@ -1,103 +1,184 @@
-"""Generate REPORT.md from the live database: python3 src/report.py"""
-import os, time
+"""Generate REPORT.md from the live database + out/*.json: python3 src/report.py"""
+import json, os
+from collections import Counter
 from datetime import datetime, timezone
 from common import DB_PATH, ROOT, db
+import readings
 
 conn = db()
 q = lambda s, *a: conn.execute(s, a).fetchall()
 one = lambda s, *a: conn.execute(s, a).fetchone()[0]
 pct = lambda v: "—" if v is None else f"{v * 100:+.1f}%"
 money = lambda v: "—" if v is None else (f"${v / 1e6:,.1f}M" if v >= 1e6 else f"${v:,.0f}")
+f2 = lambda v: "—" if v is None else f"{v:.2f}"
 short = lambda a: f"`{a[:6]}…{a[-4:]}`" if a else "—"
-utc = lambda t: datetime.fromtimestamp(t, timezone.utc).strftime("%Y-%m-%d %H:%M:%S") if t else "—"
+utc = lambda t: datetime.fromtimestamp(t, timezone.utc).strftime("%Y-%m-%d %H:%M") if t else "—"
+OUT = os.path.join(ROOT, "out")
 
 
-def num(v):
-    if v is None:
-        return "—"
-    a = abs(v)
-    return f"{v:,.2f}" if a >= 1 else f"{v:.6g}"
+def load(name):
+    p = os.path.join(OUT, name)
+    return json.load(open(p)) if os.path.exists(p) else None
 
 
+V = load("verdicts.json") or {"verdicts": [], "board": None}
+LB = load("leaderboards.json") or {}
 L = []
 w = L.append
-run = q("SELECT * FROM discovery_runs WHERE status='ok' ORDER BY id DESC LIMIT 1")[0]
-w("# eth-trading — Step 1 data layer report\n")
-w(f"Generated {datetime.now(timezone.utc):%Y-%m-%d %H:%M} UTC from `data/eth.db` "
-  f"({os.path.getsize(DB_PATH) / 1e6:.1f} MB). Ethereum mainnet only. The layer is read-only, with no wallets and no signals.\n")
+w("# eth-trading — Step 2: pot discovery + signals\n")
+w(f"Generated {datetime.now(timezone.utc):%Y-%m-%d %H:%M} UTC from `data/eth.db` ({os.path.getsize(DB_PATH) / 1e6:.1f} MB) "
+  f"and `out/`. Ethereum mainnet, read-only, no wallets. Verdicts refresh every 2 minutes in `out/verdicts.json`.\n")
 
-w("## Contents at a glance\n")
-first = one("SELECT min(ts) FROM discovery_runs")
-w(f"- Collecting since {first[:16].replace('T', ' ')} UTC. Discovery has run {one('SELECT count(*) FROM discovery_runs')} times.")
-w(f"- {one('SELECT count(*) FROM swaps'):,} swaps and {one('SELECT count(*) FROM lp_events'):,} LP events "
-  f"(mints and burns) across {one('SELECT count(*) FROM pool_epochs')} pool epochs, {one('SELECT count(*) FROM pool_epochs WHERE end_ts IS NULL')} of them open.")
-w(f"- Source mix for swaps: " + ", ".join(f"{r[0]} {r[1]:,}" for r in q("SELECT source, count(*) FROM swaps GROUP BY 1")))
-w(f"- Daily price rows: {one('SELECT count(*) FROM token_day'):,}. Perp snapshots: {one('SELECT count(*) FROM perp_ctx'):,}.\n")
+# ---------------- pot ----------------
+run = q("SELECT * FROM gmgn_runs WHERE status='ok' ORDER BY id DESC LIMIT 1")
+run = run[0] if run else None
+n_pot = one("SELECT count(*) FROM pot WHERE kind='pot' AND status='active'")
+n_unt = one("SELECT count(*) FROM pot WHERE kind='pot' AND status='untrusted'")
+w("## Pot\n")
+if run:
+    w(f"- **Size: {n_pot} active** (+{n_unt} held as untrusted for diagnosis). The target is 150, the soft minimum 100 and the hard maximum 200.")
+    w(f"- **Sources.** GMGN `/v1/market/rank` run {run['id']} at {run['ts'][:16].replace('T', ' ')} UTC made "
+      f"{run['calls_ok']}/{run['calls_ok'] + run['calls_failed']} ranking calls (5m/1h/6h/24h × volume/swaps/price change, "
+      f"top 100 each, filter `{run['filters']}`), giving **{run['tokens']} unique tokens** with full provenance in `gmgn_obs`. "
+      "GMGN only nominates tokens. Each pool is proven on-chain through the approved factories "
+      "(Uniswap v2, Uniswap v3 at 100/500/3000/10000, PancakeSwap v3 at 100/500/2500/10000) against WETH, USDC, USDT and DAI, "
+      "with `factory()` and `token0()` checked on the pool itself.")
+    venues = q("""SELECT e.protocol, count(*) FROM pot p JOIN pool_epochs e USING(epoch_id) WHERE p.kind='pot' AND p.status='active' GROUP BY 1""")
+    w("- **Authoritative pools by venue:** " + ", ".join(f"{r[0]} {r[1]}" for r in venues) + ".")
+    lanes = q("SELECT lane, count(*) FROM pot WHERE kind='pot' AND status='active' GROUP BY 1")
+    w("- **Lanes:** " + ", ".join(f"{r[0]} {r[1]}" for r in lanes) + f". Fresh-pool factory events seen: "
+      f"{one('SELECT count(*) FROM fresh_pools')} (scanned from PairCreated/PoolCreated). Only pools whose token is also in "
+      "the current GMGN set, and that are its first credible liquid WETH/stable market, can enter the Fresh lane.")
+    sec = dict(q("SELECT status, count(*) FROM security_cache GROUP BY 1"))
+    w(f"- **GoPlus security** (12h cache): PASS {sec.get('PASS', 0)}, FAIL {sec.get('FAIL', 0)}, UNRESOLVED {sec.get('UNRESOLVED', 0)}. "
+      "An UNRESOLVED token can sit in the pot, but its verdict is UNTRUSTED until GoPlus answers.")
+    peg = conn.execute("SELECT v FROM kv WHERE k='pegged_grouped'").fetchone()
+    peg = json.loads(peg[0]) if peg else {}
+    w(f"- **Majors (benchmarks, outside the count):** " + ", ".join(
+        f"{r['group_name']}={r['symbol']} ({r['protocol']} vs {r['quote_symbol']})" for r in q(
+            "SELECT p.group_name, p.symbol, e.protocol, e.quote_symbol FROM pot p JOIN pool_epochs e USING(epoch_id) WHERE p.kind='major'"))
+      + f". Pegged/wrapped copies grouped under their underlying this run: "
+      + (", ".join(f"{v[1]}→{v[0]}" for v in peg.values()) or "none") + ".\n")
 
-w(f"## Current top 20 (discovery run {run['id']}, {run['ts'][:16].replace('T', ' ')} UTC)\n")
-w(f"The run scanned {run['hour_rows']:,} pool-hours across Uniswap v2 and v3. {run['candidates']} pools had at least 100 transactions, "
-  f"and {run['eligible']} of those passed every filter: at least 100 swaps in 24 hours (checked exactly), at least $100k TVL, "
-  "not stable/stable, and quoted in WETH, WBTC or a USD stablecoin.\n")
-w("| # | Token | 24h vol (all eligible pools) | Pools | Authoritative pool | Proto | Pair | Pool TVL | Epoch |")
-w("|---|---|---|---|---|---|---|---|---|")
-for r in q("SELECT * FROM top_tokens WHERE run_id=? ORDER BY rank", run["id"]):
-    w(f"| {r['rank']} | {r['symbol']} | {money(r['vol24_usd'])} | {r['pool_count']} | `{r['pool']}` | {r['protocol']} | "
-      f"{r['symbol']}/{r['quote_symbol']} | {money(r['pool_tvl_usd'])} | `…:{r['epoch_id'].split(':')[-1]}` |")
-w("\nEpoch IDs have the form `eth:<token address>:<n>`. When a token's authoritative pool changes, or the token drops out of the "
-  "top 20, its epoch closes and a new one starts. Every swap and LP row carries its epoch ID.\n")
-rej = q("SELECT reject_reason, count(*) n FROM pool_candidates WHERE run_id=? AND eligible=0 GROUP BY 1 ORDER BY n DESC", run["id"])
-if rej:
-    w("Pools rejected in this run: " + ", ".join(f"{r[0]} ({r[1]})" for r in rej) + ".\n")
+    w(f"### Picker (run {run['id']})\n")
+    pr = q("SELECT lane, passed, count(*) n FROM picker_results WHERE run_id=? GROUP BY 1,2", run["id"])
+    tot = sum(r["n"] for r in pr)
+    passed = sum(r["n"] for r in pr if r["passed"])
+    w(f"{passed} of {tot} candidates pass and {tot - passed} fail. " + ", ".join(
+        f"{r['lane']} {'pass' if r['passed'] else 'fail'} {r['n']}" for r in pr) + ".\n")
+    cnt = Counter()
+    for (fr,) in q("SELECT fail_reasons FROM picker_results WHERE run_id=? AND passed=0", run["id"]):
+        for x in fr.split("; "):
+            cnt[x.split(":")[0].split(" (")[0]] += 1
+    w("| Fail reason | Tokens |")
+    w("|---|---|")
+    for k, n in cnt.most_common():
+        w(f"| {k} | {n} |")
+    w("\nGates: Normal requires authoritative liquidity ≥ $50k, 24h swaps ≥ 40, 24h volume ≥ $50k, a usable price and an approved pool. "
+      "Fresh requires age ≥ 45m, liquidity ≥ $25k, ≥ 20 swaps, volume ≥ $15k and no hard security failure. Liquidity is the "
+      "authoritative pool's on-chain reserves. Swaps and volume are summed over the token's measured approved pools.\n")
+    if n_pot < 100:
+        w(f"> **The pot is below the soft minimum ({n_pot} < 100).** The binding gate is 24h volume, not liquidity. "
+          "The spec allows relaxing only liquidity (toward $30k/$15k), and that has been applied, so the pot is reported "
+          "at its true size rather than padded. To grow it, lower the $50k volume floor or widen GMGN beyond 12×100. "
+          "That's a decision for you.\n")
+    ev = q("SELECT event, count(*) FROM pot_events GROUP BY 1")
+    w("Rotation events so far: " + (", ".join(f"{r[0]} {r[1]}" for r in ev) or "none") + ". "
+      "Rules: entrants must beat the weakest removable incumbent by ×1.25 + 0.25 in GMGN score, minimum residence is 2.5h, "
+      "and removal is immediate for honeypot/sell failure, an invalid pool, an unusable price or a liquidity collapse "
+      "(< 25% of entry). Normal removal happens after 3 runs absent from GMGN, 6h without meaningful swaps or 2 liquidity failures.\n")
 
-w("## 10 sample decoded swaps\n")
-w("These are the latest swaps, one per pool where possible. Side is from the trader's view of the tracked token. "
-  "Sender, recipient and origin are stored as separate fields.\n")
-w("| Block | Time (UTC) | Tx | Log | Token | Side | Token amt | Quote amt | Exec price | USD | Sender | Recipient | Origin | Source |")
+# ---------------- verdicts ----------------
+vs = V["verdicts"]
+w(f"## Current verdicts ({V.get('generated_at', '—')})\n")
+lab = Counter(v["label"] for v in vs)
+w("Labels: " + ", ".join(f"**{k}** {n}" for k, n in lab.most_common()) + ".")
+if V.get("board"):
+    w(f"\n**Board: {V['board']['label']}.** {V['board']['reason']}.\n")
+order = {"HOT": 0, "HOT_STRETCHED": 1, "COOLING": 2, "COOLED": 3, "WAIT": 4, "NO_DATA": 5, "UNTRUSTED": 6}
+w("\n| Token | Kind | Label | Reason | H (wake) | Cont. | Exh. | Ext. | Fade | Pace | BJ | LD | Perp 1h | Funding |")
 w("|---|---|---|---|---|---|---|---|---|---|---|---|---|---|")
-rows = q("""SELECT s.*, e.symbol, e.quote_symbol FROM swaps s JOIN pool_epochs e USING(epoch_id)
-            WHERE e.end_ts IS NULL AND s.rowid IN (SELECT max(rowid) FROM swaps GROUP BY pool) ORDER BY s.usd_value DESC LIMIT 10""")
-for r in rows:
-    w(f"| {r['block']} | {utc(r['block_ts'])[11:]} | {short(r['tx_hash'])} | {r['log_index']} | {r['symbol']} | {r['side']} | "
-      f"{num(r['token_amount'])} | {num(r['quote_amount'])} {r['quote_symbol']} | {num(r['exec_price'])} | {money(r['usd_value'])} | "
-      f"{short(r['sender'])} | {short(r['recipient'])} | {short(r['origin'])} | {r['source']} |")
+for v in sorted(vs, key=lambda v: (order.get(v["label"], 9), v["readings"]["lane_kind"]["kind"] != "major")):
+    r = v["readings"]
+    g = lambda k: (r.get(k) or {}).get("value") if (r.get(k) or {}).get("status") == "OK" else None
+    dv = r.get("derivatives") or {}
+    sym = v["reason"].split(":")[0]
+    w(f"| {sym} | {r['lane_kind']['kind']} | {v['label']} | {v['reason'].split(': ', 1)[1]} | {f2((r.get('wake') or {}).get('H'))} | "
+      f"{f2(g('continuation'))} | {f2(g('exhaustion'))} | {f2(g('extension'))} | {f2(g('short_term_fade'))} | "
+      f"{f2(g('pace_ignition'))} | {f2(g('buy_juice'))} | {f2(g('liquidity_deep_check'))} | "
+      f"{(dv.get('1h') or {}).get('state', '—') if dv.get('status') == 'OK' else dv.get('status', '—')} | "
+      f"{(dv.get('funding') or {}).get('state', '—') if dv.get('status') == 'OK' else '—'} |")
+w("\nAction: HOT and COOLING tokens would carry a read-only Uniswap API quote ($1,000 USDC → token). **There's no "
+  "`UNISWAP_API_KEY` in the Keychain or in the HQ env files**, so every action is `null` with "
+  "`action_status: \"quote unavailable: no API key\"`.\n")
 
-w("\n## Year performance (Uniswap tokenDayData, last 365 days)\n")
-w("Returns use the subgraph's daily USD price. The 1y and YTD columns are blank when the token's history doesn't reach back far enough.\n")
-w("| Token | Price | 7d | 30d | 90d | 1y | YTD | Days | Src |")
-w("|---|---|---|---|---|---|---|---|---|")
-asof = one("SELECT max(asof_date) FROM token_perf")
-for r in q("""SELECT p.* FROM token_perf p JOIN top_tokens t ON t.token=p.token AND t.run_id=?
-              WHERE p.asof_date=? ORDER BY t.rank""", run["id"], asof):
-    w(f"| {r['symbol']} | ${num(r['price_usd'])} | {pct(r['r7d'])} | {pct(r['r30d'])} | {pct(r['r90d'])} | {pct(r['r1y'])} | "
-      f"{pct(r['ytd'])} | {r['days_available']} | {r['source']} |")
+# ---------------- unresolved ----------------
+w("## Unresolved states\n")
+uc = Counter()
+for v in vs:
+    for k, x in v["readings"].items():
+        if isinstance(x, dict) and x.get("status") == "UNRESOLVED":
+            uc[(k, (x.get("why") or "")[:70])] += 1
+w("| Reading | Why | Tokens |")
+w("|---|---|---|")
+for (k, why), n in uc.most_common(25):
+    w(f"| {k} | {why} | {n} |")
+w("\nUNRESOLVED is never treated as positive or trusted. The 2-minute price observations (`price_obs`) started with this "
+  "deployment, so Wake and Current Heat need 40 minutes of them before they can resolve. The 120m trade packet is "
+  "backfilled 2h from on-chain logs when an epoch opens.\n")
 
-w("\n## Derivatives sample (Hyperliquid, latest poll)\n")
-pt = one("SELECT max(poll_ts) FROM perp_ctx")
-w(f"Poll at {utc(pt)} UTC. Funding is the hourly rate. OI is in coin units, so k-coins count 1000 tokens per unit.\n")
-w("| Coin | Token | Funding (1h) | ≈ APR | Open interest | OI (USD) | Mark | Oracle | Premium | 24h ntl vol |")
-w("|---|---|---|---|---|---|---|---|---|---|")
-for r in q("SELECT * FROM perp_ctx WHERE poll_ts=? ORDER BY open_interest*mark_px DESC", pt):
-    w(f"| {r['coin']} | {r['symbol']} | {r['funding'] * 100:.4f}% | {r['funding'] * 24 * 365 * 100:+.1f}% | {num(r['open_interest'])} | "
-      f"{money(r['open_interest'] * r['mark_px'])} | {num(r['mark_px'])} | {num(r['oracle_px'])} | {r['premium'] * 100:+.3f}% | "
-      f"{money(r['day_ntl_vlm'])} |")
-nomap = [r[0] for r in q("""SELECT symbol FROM pool_epochs WHERE end_ts IS NULL AND token NOT IN
-                            (SELECT token FROM perp_ctx WHERE poll_ts=?)""", pt)]
-w(f"\nTop-20 tokens with no Hyperliquid perp: {', '.join(nomap) or 'none'}. LSTs and wrapped BTC (wstETH, weETH, cbBTC and similar) "
-  "are deliberately not mapped to ETH or BTC perps.\n")
+# ---------------- leaderboards ----------------
+w("## Leaderboards\n")
+for title, key, val in (("Hot now (HOT, ranked by H)", "hot_now", f2), ("Worth buying (HOT/COOLING, no derivatives caution, by Continuation)", "worth_buying", f2)):
+    rows = LB.get(key) or []
+    w(f"**{title}:** " + (", ".join(f"{e['symbol']} ({val(e['value'])})" for e in rows[:15]) or "empty. Nothing qualifies right now.") + "\n")
+by = (LB.get("best_this_year") or {})
+w("**Best this year**\n")
+w("| # | By 1-year return | 1y | By YTD | YTD |")
+w("|---|---|---|---|---|")
+a, b = by.get("by_1y") or [], by.get("by_ytd") or []
+for i in range(max(len(a), len(b))):
+    x = a[i] if i < len(a) else None
+    y = b[i] if i < len(b) else None
+    w(f"| {i + 1} | {x['symbol'] if x else ''} | {pct(x['value']) if x else ''} | {y['symbol'] if y else ''} | {pct(y['value']) if y else ''} |")
 
-w("## Gaps and errors\n")
-gaps = q("SELECT * FROM gaps ORDER BY id DESC LIMIT 20")
-og = one("SELECT count(*) FROM gaps WHERE resolved_ts IS NULL")
-w(f"- Gaps recorded: {one('SELECT count(*) FROM gaps')}. Open: {og}.")
-for g in gaps:
+# ---------------- track record ----------------
+w("\n## Track record\n")
+w(f"`verdict_history` has {one('SELECT count(*) FROM verdict_history')} label changes, each with the price at the call and the full readings. "
+  "The scorer fills the price 1h, 6h and 24h later from `price_obs`. Hits: a HOT or HOT_STRETCHED call is a hit if the price "
+  "rose, a COOLING or COOLED call is a hit if it fell.\n")
+w("| Label | Calls | 1h scored / hit rate | 6h | 24h |")
+w("|---|---|---|---|---|")
+for k, d in (LB.get("track_record") or {}).items():
+    cell = lambda h: f"{d[h]['scored']} / {pct(d[h]['hit_rate']) if d[h]['hit_rate'] is not None else '—'}"
+    w(f"| {k} | {d['calls']} | {cell('1h')} | {cell('6h')} | {cell('24h')} |")
+w("\nThis is a stub until calls age past 1h, 6h and 24h.\n")
+
+# ---------------- ingestion health ----------------
+w("## Ingestion, gaps and errors\n")
+w(f"- {one('SELECT count(*) FROM swaps'):,} swaps and {one('SELECT count(*) FROM lp_events'):,} LP events in total. "
+  f"{one('SELECT count(*) FROM pool_epochs WHERE end_ts IS NULL')} open epochs, and {one('SELECT count(*) FROM price_obs'):,} price observations.")
+w("- Swap source mix (last 2h): " + ", ".join(f"{r[0]} {r[1]:,}" for r in q(
+    "SELECT source, count(*) FROM swaps WHERE block_ts > strftime('%s','now')-7200 GROUP BY 1")))
+w(f"- Gaps: {one('SELECT count(*) FROM gaps')} recorded, {one('SELECT count(*) FROM gaps WHERE resolved_ts IS NULL')} open.")
+for g in q("SELECT * FROM gaps ORDER BY id DESC LIMIT 8"):
     w(f"  - `{g['stream']}` from block {g['from_block']}: {g['reason']} → {g['resolution'] or 'OPEN'}")
-errs = q("SELECT job, source, substr(message,1,160) m, count(*) n, max(ts) last FROM errors GROUP BY 1,2,3 ORDER BY last DESC LIMIT 15")
-w(f"- Logged errors: {one('SELECT count(*) FROM errors')}.")
-for e in errs:
+w(f"- Errors logged: {one('SELECT count(*) FROM errors')}. Most recent:")
+for e in q("SELECT job, source, substr(message,1,150) m, count(*) n, max(ts) last FROM errors GROUP BY 1,2,3 ORDER BY last DESC LIMIT 10"):
     w(f"  - {e['last'][:16]} {e['job']}/{e['source']} ×{e['n']}: {e['m']}")
-lag = {k: conn.execute("SELECT v FROM kv WHERE k=?", (f"lag:{k}",)).fetchone() for k in ("v3", "v2")}
-w(f"- Latest subgraph lag behind chain head, in blocks: v3 {lag['v3'][0] if lag['v3'] else '?'}, v2 {lag['v2'][0] if lag['v2'] else '?'}.\n")
+w("")
 
+w("## Formula interpretation notes\n")
+w("The formulas are implemented as written in Petty_Larceny_Formulas.md. Where the source leaves a detail open, this is the choice made:\n")
+for s in readings.INTERPRETATIONS:
+    w(f"- {s}")
+w("- Verdict precedence: UNTRUSTED > NO_DATA (≥ 5 of 9 readings UNRESOLVED) > COOLED > HOT_STRETCHED > COOLING > HOT. "
+  "Anything else gets **WAIT**, a label from the shared shape, with the reason stated.")
+w("- UNTRUSTED also covers security that isn't PASS (spec: missing security evidence can't become trusted). "
+  "Liquidity pulled = net LP burns minus mints in USD over the last 24h, out of current liquidity plus that amount.")
+w("- Derivatives: direction uses the 1h comparison for the verdict, with 24h also reported. OI history only exists from our own "
+  "5-minute polls (Hyperliquid serves no OI history), so the 24h OI comparison is UNRESOLVED until 24h of polls exist. "
+  "Funding z uses Hyperliquid's hourly `fundingHistory` over 7 days and needs at least 5 days of it.\n")
 w(open(os.path.join(ROOT, "src", "REPORT_STATIC.md")).read())
 open(os.path.join(ROOT, "REPORT.md"), "w").write("\n".join(L) + "\n")
 print("wrote REPORT.md")

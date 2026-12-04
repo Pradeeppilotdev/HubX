@@ -1,5 +1,6 @@
 .env
 data/
 logs/
+out/
 __pycache__/
 *.pyc

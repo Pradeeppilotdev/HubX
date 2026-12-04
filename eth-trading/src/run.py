@@ -1,13 +1,14 @@
 """Single scheduler process: one rate budget per source across all collectors.
-discovery hourly · tracking (swaps+LP) every 2 min · derivatives every 5 min · year performance every 6 h."""
+derivatives every 5 min · pot (GMGN discovery + picker + rotation) hourly · tracking + signals every 2 min ·
+year performance every 6 h."""
 import logging, signal, sys, time
 from common import db, kv_get, kv_set, load_env, setup_logging, record_error
-import discovery, tracking, yearperf, derivs
+import pot, tracking, signals, yearperf, derivs
 
-JOBS = [  # name, interval seconds, fn
-    ("discovery", 3600, discovery.safe_run),
+JOBS = [  # name, interval seconds, fn   (order matters: derivs feeds the ETH/USD quote price used by pot + tracking)
     ("derivs", 300, derivs.run),
-    ("tracking", 120, tracking.run),
+    ("pot", 3600, pot.safe_run),
+    ("tracking", 120, lambda c: (tracking.run(c), signals.run(c))),
     ("yearperf", 6 * 3600, yearperf.run),
 ]
 stop = False

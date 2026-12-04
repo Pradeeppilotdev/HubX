@@ -13,7 +13,16 @@ SUBGRAPHS = {  # official Uniswap Ethereum mainnet subgraphs (decentralized netw
     "v3": "5zvR82QoaXYFyDEKLZ9t6v9adgnptxYpKpSbxtgVENFV",
     "v2": "A3Np3RQbaBA6oKJgiwDJeo5T3zrYfGHPWFYayMwtNDum",
 }
-RPCS = ["https://ethereum-rpc.publicnode.com", "https://eth.drpc.org"]  # free public RPCs, no keys
+# Free public RPCs, no keys. name -> (url, max addresses per getLogs, max block span per getLogs, serves archive?)
+ENDPOINTS = {
+    "publicnode": ("https://ethereum-rpc.publicnode.com", 10, 100, False),
+    "tenderly": ("https://mainnet.gateway.tenderly.co", 20, 2000, True),
+    "blockpi": ("https://ethereum.public.blockpi.network/v1/rpc/public", 20, 1000, True),
+    "drpc": ("https://eth.drpc.org", 10, 100, True),
+}
+HEAD_ORDER = ["publicnode", "tenderly", "blockpi", "drpc"]
+ARCHIVE_ORDER = ["tenderly", "blockpi", "drpc"]
+RPCS = [ENDPOINTS[n][0] for n in HEAD_ORDER]
 HL_URL = "https://api.hyperliquid.xyz/info"
 
 # Quote assets (pricing anchors). Lower number = stronger quote.
@@ -118,8 +127,10 @@ class Budget:
 
 BUDGETS = {
     "graph": Budget(1.0, 3),          # gateway: also watch monthly query quota (see REPORT.md)
-    "rpc:publicnode": Budget(4.0, 8),
-    "rpc:drpc": Budget(2.0, 4),
+    "rpc:publicnode": Budget(2.0, 6),
+    "rpc:drpc": Budget(1.0, 4),          # spec: pace public RPC ~1 req/s
+    "rpc:tenderly": Budget(2.0, 4),
+    "rpc:blockpi": Budget(1.0, 4),
     "hyperliquid": Budget(0.5, 2),
 }
 
@@ -142,7 +153,7 @@ def post_json(source, url, body, headers=None, retries=5, timeout=40):
         except urllib.error.HTTPError as e:
             last = f"HTTP {e.code}: {e.read()[:200]!r}"
             ra = e.headers.get("Retry-After") if e.headers else None
-            if e.code in (400, 401, 403, 404) and attempt >= 1:
+            if e.code in (400, 401, 403, 404) and (attempt >= 1 or b"Archive" in (last or "").encode()):
                 break
             delay = float(ra) if ra and ra.isdigit() else min(60, 2 ** attempt) + random.random()
         except Exception as e:  # timeouts, resets, bad JSON
@@ -169,16 +180,49 @@ def graph(protocol, query, variables=None):
     raise SourceError(f"graph {protocol} errors: {msg}")
 
 
-def rpc(method, params):
-    """Try each free public RPC in turn; each has its own budget."""
+def _rpc1(name, method, params, retries=3):
+    res = post_json("rpc:" + name, ENDPOINTS[name][0], {"jsonrpc": "2.0", "id": 1, "method": method, "params": params},
+                    retries=retries)
+    if "error" in res:
+        raise SourceError(json.dumps(res["error"])[:300])
+    return res["result"]
+
+
+def rpc(method, params, archive=False):
+    """Try each free public RPC in turn (own budget each). archive=True: historical read -> archive-capable first."""
     errs = []
-    for url in RPCS:
-        src = "rpc:publicnode" if "publicnode" in url else "rpc:drpc"
+    for name in (ARCHIVE_ORDER if archive else HEAD_ORDER):
         try:
-            res = post_json(src, url, {"jsonrpc": "2.0", "id": 1, "method": method, "params": params}, retries=3)
-            if "error" in res:
-                raise SourceError(json.dumps(res["error"])[:300])
-            return res["result"], src
+            return _rpc1(name, method, params), "rpc:" + name
         except SourceError as e:
-            errs.append(f"{src}: {e}")
-    raise SourceError("all RPCs failed: " + " | ".join(errs))
+            errs.append(f"{name}: {e}")
+    raise SourceError("all RPCs failed: " + " | ".join(errs)[:900])
+
+
+def get_logs(addresses, topics, frm, to, archive=False):
+    """eth_getLogs over [frm, to] honouring each endpoint's address/span limits; on endpoint failure the
+    remaining range moves to the next endpoint. Returns (logs, sources_used). Raises if a range can't be served."""
+    order = ARCHIVE_ORDER if archive else HEAD_ORDER
+    logs, used = [], set()
+    addresses = list(addresses)
+    for a0 in range(0, max(1, len(addresses)), 10):
+        addr = addresses[a0:a0 + 10]
+        cur = frm
+        ei = 0
+        while cur <= to:
+            if ei >= len(order):
+                raise SourceError(f"getLogs {cur}-{to} unserved by all endpoints")
+            name = order[ei]
+            _, _, span, _ = ENDPOINTS[name]
+            end = min(to, cur + span - 1)
+            try:
+                f = {"fromBlock": hex(cur), "toBlock": hex(end), "topics": topics}
+                if addr:
+                    f["address"] = addr
+                logs += _rpc1(name, "eth_getLogs", [f], retries=2)
+                used.add("rpc:" + name)
+                cur = end + 1
+            except SourceError as e:
+                logging.getLogger("rpc").warning("getLogs %s %d-%d failed: %s", name, cur, end, str(e)[:120])
+                ei += 1
+    return logs, sorted(used)
