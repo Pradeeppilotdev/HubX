@@ -21,6 +21,7 @@ const now = new Date();
 const ts = now.toISOString();
 const PENDING = 'PENDING_DATA';
 const UNVERIFIED = 'UNVERIFIED';
+const MANAGED_WIN_MARGIN_PCT = 0.5; // Managed range must beat full range by this much on both windows.
 
 function args() {
   const values = process.argv.slice(2);
@@ -217,13 +218,15 @@ function poolRoute(pool, data, rewards, prices, end, risks, liquidity) {
   const trusted = trustA === false || trustB === false ? false : trustA === true && trustB === true ? true : null;
   const fullApr = w30.netVsHoldAprPct;
   const managedApr = w30.managedRange?.netWithRewardAndFullRangeIlProxyAprPct ?? null;
-  const fullNet = w30.netVsHoldPct;
-  const managedNet = w30.managedRange?.netWithRewardAndFullRangeIlProxyPct ?? null;
-  // Full range is the verified choice and wins ties; managed only on a strict net win.
-  const selected = managedNet !== null && fullNet !== null && managedNet > fullNet ? 'managed-range' : 'full-range';
+  const fullApr60 = w60.netVsHoldAprPct;
+  const managedApr60 = w60.managedRange?.netWithRewardAndFullRangeIlProxyAprPct ?? null;
+  // Full range is the verified choice; managed only wins with a clear margin on both windows.
+  const managedWins = managedApr !== null && fullApr !== null && managedApr60 !== null && fullApr60 !== null
+    && managedApr - fullApr >= MANAGED_WIN_MARGIN_PCT && managedApr60 - fullApr60 >= MANAGED_WIN_MARGIN_PCT;
+  const selected = managedWins ? 'managed-range' : 'full-range';
   const strategyReason = pool.version?.toLowerCase() !== 'v2' ? 'V1 only supports full-range liquidity' :
-    selected === 'managed-range' ? 'Managed-range proxy exceeds full range, but inventory P&L is unverified' :
-    w30.managedRange?.recenters > 0 && fullApr !== null && managedApr !== null ? 'Full range beats the managed proxy; price moves cause costly recenters' :
+    selected === 'managed-range' ? `Managed-range proxy beats full range by at least ${MANAGED_WIN_MARGIN_PCT}pp on both windows, but inventory P&L is unverified` :
+    w30.managedRange?.recenters > 0 && fullApr !== null && managedApr !== null ? `Full range is the verified choice; managed proxy does not clear the ${MANAGED_WIN_MARGIN_PCT}pp margin on both windows` :
     'Full range is the better verified choice on available data';
   const swapFeesRoundTripPct = round(pool.feeBps / 100); // One pool-tier swap each way, if required.
   const readings = { status: ['LIVE_ESTIMATE', 'LIVE_ZERO', 'INPUT_ESTIMATE'].includes(allocation.status) ? 'PARTIAL' : PENDING, poolId: pool.contractId, version: pool.version,

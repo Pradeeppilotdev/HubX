@@ -4,7 +4,7 @@ This folder scores Hedera yield routes from a 60-day SaucerSwap backfill and rea
 
 ## Changes
 
-- **Strategy tie-break:** a pool selects full range when its full-range net meets or exceeds the managed-range net; managed range is chosen only on a strict net win. Unverified managed-only wins stay `WAIT`, and a full-range pick is judged on the full-range numbers.
+- **Strategy tie-break:** a pool selects full range unless the managed-range net APR beats full range by at least **0.5 percentage points on both the 30-day and 60-day windows**. Otherwise full range is selected; unverified managed-only wins stay `WAIT`, and a full-range pick is judged on the full-range numbers.
 - **Staking routes:** an unknown break-even no longer blocks a route with no entry swap. Stader HBARX enters by direct mint (no swap fee or price impact) and exits by a free 24h unstake, with a DEX sale as an optional alternative. When its realized APR beats the native staking benchmark it is `SUPPLY` with reason `better staking: X% vs Y% native; 24h unstake`.
 
 ## Run it
@@ -75,7 +75,7 @@ The backfill labels WHBAR HTS token `0.0.1456986` as `HBAR` in LP pools; native 
 | Input reward APR/allocation overrides live LARI when present; missing required input fields are `PENDING_DATA` | `run.js:rewardFromInput`, `poolRoute` |
 | 30/60-day full-range net versus hold = fees + projected rewards + IL; net APR versus staking subtracts live native APR | `run.js:poolWindow`; `BENCHMARK_APR` set in `main` from `risk.js:nativeStakingRate` |
 | V2 managed range ±20%; recenter at ±16%; cost one pool-tier fee on half the position; earn fees only on in-range observed swap volume | `run.js:managed`, `poolWindow` |
-| Select full range when its 30-day net APR meets or exceeds the managed proxy; V1 uses full range | `run.js:poolRoute` strategy block |
+| Select full range unless the managed-range net APR beats it by at least **0.5 percentage points on both the 30-day and 60-day windows**; V1 uses full range | `run.js:poolRoute` strategy block |
 | Recent 7-day fee pace must be at least **50%** of 30-day weekly pace | `run.js:poolRoute` `trendRatio >= 0.5` |
 | LP flow = signed mint/burn deltas at snapshot prices over 24h/7d before backfill end, divided by snapshot TVL | `run.js:flow`, `poolRoute` |
 | USDC and USDT0 depeg = absolute difference between backfill pool USD price and $1; **0.30%** warns, **0.50%** blocks | `peg.js:STABLECOIN_IDS`, `PEG_WARNING_PCT`, `PEG_BLOCK_PCT`, `pegReading`; `run.js:poolRoute` |
@@ -99,7 +99,7 @@ For other tokens, `risk.js:largeHolders` scans holders above **0.1% of supply**,
 
 ## Route coverage and verdicts
 
-`run.js:main` emits native staking, Stader HBARX, every input LP pool, xSAUCE, HBAR/USDC V2, HBAR/SAUCE V2, USDC/USDT0 V2, ICHI vaults, Bonzo Vaults, Bonzo Lend, HLiquity, and HBARX looping. The current V2 file adds `0.0.3964804` (USDC/HBAR), `0.0.10418141` (USDC/USDT0), and `0.0.3951117` (SAUCE/HBAR V2). Missing pools and vault returns are WAIT. Bonzo Lend, HLiquity and looping are policy AVOID entries from the spec. Each pool's `readings.strategy.selected` says `full-range` or `managed-range`; each verdict has a one-line plain-English reason. The current V2 run ranks HBAR/DOVU full range as TOP_PICK. Reruns can change these results.
+`run.js:main` emits native staking, Stader HBARX, every input LP pool, xSAUCE, HBAR/USDC V2, HBAR/SAUCE V2, USDC/USDT0 V2, ICHI vaults, Bonzo Vaults, Bonzo Lend, HLiquity, and HBARX looping. The current V2 file adds `0.0.3964804` (USDC/HBAR), `0.0.10418141` (USDC/USDT0), and `0.0.3951117` (SAUCE/HBAR V2). Missing pools and vault returns are WAIT. Bonzo Lend, HLiquity and looping are policy AVOID entries from the spec. Each pool's `readings.strategy.selected` says `full-range` or `managed-range`; each verdict has a one-line plain-English reason. The current V2 run ranks SAUCE/HBAR full range as TOP_PICK. Reruns can change these results.
 
 ## Known gaps and limitations
 
