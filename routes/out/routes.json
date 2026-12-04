@@ -1,0 +1,916 @@
+[
+  {
+    "id": "native-hbar-staking",
+    "lane": "route",
+    "asset": "HBAR",
+    "chain": "hedera",
+    "label": "STAY_PUT",
+    "reason": "Nothing beats native staking right now",
+    "readings": {
+      "status": "UNVERIFIED",
+      "aprPct": 3.2,
+      "source": "Spec constant",
+      "windows": {
+        "d30": {
+          "days": 30,
+          "aprPct": 3.2,
+          "yieldPct": 0.263014
+        },
+        "d60": {
+          "days": 60,
+          "aprPct": 3.2,
+          "yieldPct": 0.526027
+        }
+      },
+      "breakEven": {
+        "days": "PENDING_DATA",
+        "reason": "Network transaction fee is unknown"
+      }
+    },
+    "action": null,
+    "ts": "2026-12-04T19:09:49.031Z"
+  },
+  {
+    "id": "lp-0.0.5328590",
+    "lane": "route",
+    "asset": "HBAR/DOVU",
+    "chain": "hedera",
+    "label": "WAIT",
+    "reason": "Token trust flags are missing, so this pool cannot be recommended",
+    "readings": {
+      "status": "PARTIAL",
+      "poolId": "0.0.5328590",
+      "version": "v2",
+      "feeTierPct": 1,
+      "liquidityUsd": 192145.155534,
+      "tokenTrust": "PENDING_DATA",
+      "reward": {
+        "status": "LIVE_ESTIMATE",
+        "epoch": 80,
+        "allocations": [
+          {
+            "token": "SAUCE",
+            "amount": 80646.3741,
+            "usd": 592.340274
+          }
+        ],
+        "epochRewardUsd": 592.340274,
+        "aprPct": 8.037235,
+        "note": "Projected current epoch allocation over snapshot TVL; position eligibility and payout unverified"
+      },
+      "windows": {
+        "d30": {
+          "days": 30,
+          "start": "2026-11-04T00:00:00.000Z",
+          "end": "2026-12-04T00:00:00.000Z",
+          "swapCount": 1980,
+          "startPriceTokenBPerTokenA": 70.295524777273,
+          "endPriceTokenBPerTokenA": 103.45922115635,
+          "priceRatio": 1.471775,
+          "volumeUsd": 830550.614598,
+          "feeYieldPct": 3.602097,
+          "feeAprPct": 43.825515,
+          "rewardYieldPct": 0.660595,
+          "rewardAprPct": 8.037235,
+          "impermanentLossPct": -1.83837,
+          "netVsHoldPct": 2.424322,
+          "netVsHoldAprPct": 29.495914,
+          "netVsStakingAprPct": 26.295914,
+          "managedRange": {
+            "status": "SIMULATED",
+            "rangePct": 20,
+            "edgeBufferPctOfEntry": 4,
+            "timeInRangePct": "UNVERIFIED",
+            "observedSwapsInRangePct": 99.89899,
+            "recenters": 12,
+            "inRangeVolumeUsd": 787482.92399,
+            "totalVolumeUsd": 830550.614598,
+            "feeYieldPct": 3.415313,
+            "recenterCostPct": 6,
+            "netBeforeRewardsAndRangeInventoryPct": -2.584687,
+            "netBeforeRewardsAndRangeInventoryAprPct": -31.44703,
+            "limitation": "Exact time in range and concentrated-liquidity inventory P&L cannot be recovered from swaps alone",
+            "netWithRewardAndFullRangeIlProxyPct": -3.762462,
+            "netWithRewardAndFullRangeIlProxyAprPct": -45.776621
+          }
+        },
+        "d60": {
+          "days": 60,
+          "start": "2026-10-05T00:00:00.000Z",
+          "end": "2026-12-04T00:00:00.000Z",
+          "swapCount": 3468,
+          "startPriceTokenBPerTokenA": 88.785499750016,
+          "endPriceTokenBPerTokenA": 103.45922115635,
+          "priceRatio": 1.165272,
+          "volumeUsd": 1683218.407286,
+          "feeYieldPct": 7.300116,
+          "feeAprPct": 44.409042,
+          "rewardYieldPct": 1.321189,
+          "rewardAprPct": 8.037235,
+          "impermanentLossPct": -0.291726,
+          "netVsHoldPct": 8.329579,
+          "netVsHoldAprPct": 50.671608,
+          "netVsStakingAprPct": 47.471608,
+          "managedRange": {
+            "status": "SIMULATED",
+            "rangePct": 20,
+            "edgeBufferPctOfEntry": 4,
+            "timeInRangePct": "UNVERIFIED",
+            "observedSwapsInRangePct": 99.94233,
+            "recenters": 22,
+            "inRangeVolumeUsd": 1640150.716678,
+            "totalVolumeUsd": 1683218.407286,
+            "feeYieldPct": 7.113332,
+            "recenterCostPct": 11,
+            "netBeforeRewardsAndRangeInventoryPct": -3.886668,
+            "netBeforeRewardsAndRangeInventoryAprPct": -23.643898,
+            "limitation": "Exact time in range and concentrated-liquidity inventory P&L cannot be recovered from swaps alone",
+            "netWithRewardAndFullRangeIlProxyPct": -2.857205,
+            "netWithRewardAndFullRangeIlProxyAprPct": -17.38133
+          }
+        }
+      },
+      "feeTrend": {
+        "feeYield7dPct": 0.879274,
+        "feeYield30dWeeklyPct": 0.840489,
+        "ratio": 1.046145
+      },
+      "liquidityFlow": {
+        "h24": {
+          "netUsdAtSnapshotPrices": 118.712111,
+          "pctOfCurrentTvl": 0.061783,
+          "amountEvents": 102,
+          "status": "ESTIMATE"
+        },
+        "d7": {
+          "netUsdAtSnapshotPrices": 998.769575,
+          "pctOfCurrentTvl": 0.5198,
+          "amountEvents": 231,
+          "status": "ESTIMATE"
+        },
+        "method": "Signed token deltas at snapshot prices; V2 collection events may make flows incomplete"
+      },
+      "breakEven": {
+        "days": "PENDING_DATA",
+        "swapFeesRoundTripPct": 1,
+        "priceImpactPct": "PENDING_DATA",
+        "reason": "Position size, entry/exit hops and executable price impact are unspecified"
+      }
+    },
+    "action": null,
+    "ts": "2026-12-04T19:09:49.031Z"
+  },
+  {
+    "id": "lp-0.0.3961531",
+    "lane": "route",
+    "asset": "HBARX/HBAR",
+    "chain": "hedera",
+    "label": "WAIT",
+    "reason": "Token trust flags are missing, so this pool cannot be recommended",
+    "readings": {
+      "status": "PARTIAL",
+      "poolId": "0.0.3961531",
+      "version": "v2",
+      "feeTierPct": 0.15,
+      "liquidityUsd": 4405340.397557,
+      "tokenTrust": "PENDING_DATA",
+      "reward": {
+        "status": "LIVE_ESTIMATE",
+        "epoch": 80,
+        "allocations": [
+          {
+            "token": "SAUCE",
+            "amount": 34861.545,
+            "usd": 256.054873
+          }
+        ],
+        "epochRewardUsd": 256.054873,
+        "aprPct": 0.151537,
+        "note": "Projected current epoch allocation over snapshot TVL; position eligibility and payout unverified"
+      },
+      "windows": {
+        "d30": {
+          "days": 30,
+          "start": "2026-11-04T00:00:00.000Z",
+          "end": "2026-12-04T00:00:00.000Z",
+          "swapCount": 483,
+          "startPriceTokenBPerTokenA": 1.437030172432,
+          "endPriceTokenBPerTokenA": 1.443506562164,
+          "priceRatio": 1.004507,
+          "volumeUsd": 564532.589726,
+          "feeYieldPct": 0.016018,
+          "feeAprPct": 0.194891,
+          "rewardYieldPct": 0.012455,
+          "rewardAprPct": 0.151537,
+          "impermanentLossPct": -0.000253,
+          "netVsHoldPct": 0.028221,
+          "netVsHoldAprPct": 0.343353,
+          "netVsStakingAprPct": -2.856647,
+          "managedRange": {
+            "status": "SIMULATED",
+            "rangePct": 20,
+            "edgeBufferPctOfEntry": 4,
+            "timeInRangePct": "UNVERIFIED",
+            "observedSwapsInRangePct": 100,
+            "recenters": 0,
+            "inRangeVolumeUsd": 564532.589726,
+            "totalVolumeUsd": 564532.589726,
+            "feeYieldPct": 0.016018,
+            "recenterCostPct": 0,
+            "netBeforeRewardsAndRangeInventoryPct": 0.016018,
+            "netBeforeRewardsAndRangeInventoryAprPct": 0.194891,
+            "limitation": "Exact time in range and concentrated-liquidity inventory P&L cannot be recovered from swaps alone",
+            "netWithRewardAndFullRangeIlProxyPct": 0.02822,
+            "netWithRewardAndFullRangeIlProxyAprPct": 0.343343
+          }
+        },
+        "d60": {
+          "days": 60,
+          "start": "2026-10-05T00:00:00.000Z",
+          "end": "2026-12-04T00:00:00.000Z",
+          "swapCount": 808,
+          "startPriceTokenBPerTokenA": 1.430125946996,
+          "endPriceTokenBPerTokenA": 1.443506562164,
+          "priceRatio": 1.009356,
+          "volumeUsd": 1511668.860346,
+          "feeYieldPct": 0.042893,
+          "feeAprPct": 0.260933,
+          "rewardYieldPct": 0.02491,
+          "rewardAprPct": 0.151537,
+          "impermanentLossPct": -0.001084,
+          "netVsHoldPct": 0.066719,
+          "netVsHoldAprPct": 0.405875,
+          "netVsStakingAprPct": -2.794125,
+          "managedRange": {
+            "status": "SIMULATED",
+            "rangePct": 20,
+            "edgeBufferPctOfEntry": 4,
+            "timeInRangePct": "UNVERIFIED",
+            "observedSwapsInRangePct": 100,
+            "recenters": 0,
+            "inRangeVolumeUsd": 1511668.860346,
+            "totalVolumeUsd": 1511668.860346,
+            "feeYieldPct": 0.042893,
+            "recenterCostPct": 0,
+            "netBeforeRewardsAndRangeInventoryPct": 0.042893,
+            "netBeforeRewardsAndRangeInventoryAprPct": 0.260933,
+            "limitation": "Exact time in range and concentrated-liquidity inventory P&L cannot be recovered from swaps alone",
+            "netWithRewardAndFullRangeIlProxyPct": 0.066719,
+            "netWithRewardAndFullRangeIlProxyAprPct": 0.405874
+          }
+        }
+      },
+      "feeTrend": {
+        "feeYield7dPct": 0.00186,
+        "feeYield30dWeeklyPct": 0.003738,
+        "ratio": 0.497612
+      },
+      "liquidityFlow": {
+        "h24": {
+          "netUsdAtSnapshotPrices": -6483.57542,
+          "pctOfCurrentTvl": -0.147175,
+          "amountEvents": 6,
+          "status": "ESTIMATE"
+        },
+        "d7": {
+          "netUsdAtSnapshotPrices": -6483.57542,
+          "pctOfCurrentTvl": -0.147175,
+          "amountEvents": 6,
+          "status": "ESTIMATE"
+        },
+        "method": "Signed token deltas at snapshot prices; V2 collection events may make flows incomplete"
+      },
+      "breakEven": {
+        "days": "PENDING_DATA",
+        "swapFeesRoundTripPct": 0.15,
+        "priceImpactPct": "PENDING_DATA",
+        "reason": "Position size, entry/exit hops and executable price impact are unspecified"
+      }
+    },
+    "action": null,
+    "ts": "2026-12-04T19:09:49.031Z"
+  },
+  {
+    "id": "bonzo-vaults",
+    "lane": "route",
+    "asset": "Bonzo Vaults",
+    "chain": "hedera",
+    "label": "WAIT",
+    "reason": "Unverified returns",
+    "readings": {
+      "status": "PENDING_DATA",
+      "windows": {
+        "d30": {
+          "days": 30,
+          "status": "PENDING_DATA"
+        },
+        "d60": {
+          "days": 60,
+          "status": "PENDING_DATA"
+        }
+      },
+      "breakEven": {
+        "days": "PENDING_DATA"
+      }
+    },
+    "action": null,
+    "ts": "2026-12-04T19:09:49.031Z"
+  },
+  {
+    "id": "hbar-sauce-v2",
+    "lane": "route",
+    "asset": "HBAR/SAUCE",
+    "chain": "hedera",
+    "label": "WAIT",
+    "reason": "Pool backfill is missing",
+    "readings": {
+      "status": "PENDING_DATA",
+      "windows": {
+        "d30": {
+          "days": 30,
+          "status": "PENDING_DATA"
+        },
+        "d60": {
+          "days": 60,
+          "status": "PENDING_DATA"
+        }
+      },
+      "breakEven": {
+        "days": "PENDING_DATA"
+      },
+      "reward": "Allocation may exist but pool TVL and history are missing"
+    },
+    "action": null,
+    "ts": "2026-12-04T19:09:49.031Z"
+  },
+  {
+    "id": "hbar-usdc-v2",
+    "lane": "route",
+    "asset": "HBAR/USDC",
+    "chain": "hedera",
+    "label": "WAIT",
+    "reason": "Pool backfill is missing",
+    "readings": {
+      "status": "PENDING_DATA",
+      "windows": {
+        "d30": {
+          "days": 30,
+          "status": "PENDING_DATA"
+        },
+        "d60": {
+          "days": 60,
+          "status": "PENDING_DATA"
+        }
+      },
+      "breakEven": {
+        "days": "PENDING_DATA"
+      },
+      "reward": "Allocation may exist but pool TVL and history are missing"
+    },
+    "action": null,
+    "ts": "2026-12-04T19:09:49.031Z"
+  },
+  {
+    "id": "ichi-vaults",
+    "lane": "route",
+    "asset": "ICHI vaults",
+    "chain": "hedera",
+    "label": "WAIT",
+    "reason": "Unverified returns",
+    "readings": {
+      "status": "PENDING_DATA",
+      "windows": {
+        "d30": {
+          "days": 30,
+          "status": "PENDING_DATA"
+        },
+        "d60": {
+          "days": 60,
+          "status": "PENDING_DATA"
+        }
+      },
+      "breakEven": {
+        "days": "PENDING_DATA"
+      }
+    },
+    "action": null,
+    "ts": "2026-12-04T19:09:49.031Z"
+  },
+  {
+    "id": "lp-0.0.1461945",
+    "lane": "route",
+    "asset": "SAUCE/HBAR",
+    "chain": "hedera",
+    "label": "WAIT",
+    "reason": "Token trust flags are missing, so this pool cannot be recommended",
+    "readings": {
+      "status": "PENDING_DATA",
+      "poolId": "0.0.1461945",
+      "version": "v1",
+      "feeTierPct": 0.3,
+      "liquidityUsd": 491117.492767,
+      "tokenTrust": "PENDING_DATA",
+      "reward": {
+        "status": "PENDING_DATA",
+        "aprPct": null,
+        "reason": "No current epoch allocation for this pool"
+      },
+      "windows": {
+        "d30": {
+          "days": 30,
+          "start": "2026-11-04T00:00:00.000Z",
+          "end": "2026-12-04T00:00:00.000Z",
+          "swapCount": 3245,
+          "startPriceTokenBPerTokenA": 0.144794568327,
+          "endPriceTokenBPerTokenA": 0.151989071147,
+          "priceRatio": 1.049688,
+          "volumeUsd": 243819.974803,
+          "feeYieldPct": 0.124115,
+          "feeAprPct": 1.510064,
+          "rewardYieldPct": null,
+          "rewardAprPct": null,
+          "impermanentLossPct": -0.029387,
+          "netVsHoldPct": null,
+          "netVsHoldAprPct": null,
+          "netVsStakingAprPct": null,
+          "managedRange": null
+        },
+        "d60": {
+          "days": 60,
+          "start": "2026-10-05T00:00:00.000Z",
+          "end": "2026-12-04T00:00:00.000Z",
+          "swapCount": 6389,
+          "startPriceTokenBPerTokenA": 0.133067711064,
+          "endPriceTokenBPerTokenA": 0.151989071147,
+          "priceRatio": 1.142193,
+          "volumeUsd": 558618.000919,
+          "feeYieldPct": 0.284361,
+          "feeAprPct": 1.729861,
+          "rewardYieldPct": null,
+          "rewardAprPct": null,
+          "impermanentLossPct": -0.220542,
+          "netVsHoldPct": null,
+          "netVsHoldAprPct": null,
+          "netVsStakingAprPct": null,
+          "managedRange": null
+        }
+      },
+      "feeTrend": {
+        "feeYield7dPct": 0.013487,
+        "feeYield30dWeeklyPct": 0.02896,
+        "ratio": 0.465704
+      },
+      "liquidityFlow": {
+        "h24": {
+          "netUsdAtSnapshotPrices": 0,
+          "pctOfCurrentTvl": 0,
+          "amountEvents": 0,
+          "status": "PENDING_DATA"
+        },
+        "d7": {
+          "netUsdAtSnapshotPrices": 1774.112986,
+          "pctOfCurrentTvl": 0.36124,
+          "amountEvents": 9,
+          "status": "ESTIMATE"
+        },
+        "method": "Signed token deltas at snapshot prices; V2 collection events may make flows incomplete"
+      },
+      "breakEven": {
+        "days": "PENDING_DATA",
+        "swapFeesRoundTripPct": 0.3,
+        "priceImpactPct": "PENDING_DATA",
+        "reason": "Position size, entry/exit hops and executable price impact are unspecified"
+      }
+    },
+    "action": null,
+    "ts": "2026-12-04T19:09:49.031Z"
+  },
+  {
+    "id": "lp-0.0.9774462",
+    "lane": "route",
+    "asset": "HBAR/gib",
+    "chain": "hedera",
+    "label": "WAIT",
+    "reason": "Token trust flags are missing, so this pool cannot be recommended",
+    "readings": {
+      "status": "PENDING_DATA",
+      "poolId": "0.0.9774462",
+      "version": "v2",
+      "feeTierPct": 1,
+      "liquidityUsd": 88298.22215,
+      "tokenTrust": "PENDING_DATA",
+      "reward": {
+        "status": "PENDING_DATA",
+        "aprPct": null,
+        "reason": "No current epoch allocation for this pool"
+      },
+      "windows": {
+        "d30": {
+          "days": 30,
+          "start": "2026-11-04T00:00:00.000Z",
+          "end": "2026-12-04T00:00:00.000Z",
+          "swapCount": 220,
+          "startPriceTokenBPerTokenA": 40.647704951626,
+          "endPriceTokenBPerTokenA": 42.400819445201,
+          "priceRatio": 1.043129,
+          "volumeUsd": 27977.234304,
+          "feeYieldPct": 0.264041,
+          "feeAprPct": 3.2125,
+          "rewardYieldPct": null,
+          "rewardAprPct": null,
+          "impermanentLossPct": -0.022283,
+          "netVsHoldPct": null,
+          "netVsHoldAprPct": null,
+          "netVsStakingAprPct": null,
+          "managedRange": {
+            "status": "SIMULATED",
+            "rangePct": 20,
+            "edgeBufferPctOfEntry": 4,
+            "timeInRangePct": "UNVERIFIED",
+            "observedSwapsInRangePct": 100,
+            "recenters": 0,
+            "inRangeVolumeUsd": 27977.234304,
+            "totalVolumeUsd": 27977.234304,
+            "feeYieldPct": 0.264041,
+            "recenterCostPct": 0,
+            "netBeforeRewardsAndRangeInventoryPct": 0.264041,
+            "netBeforeRewardsAndRangeInventoryAprPct": 3.2125,
+            "limitation": "Exact time in range and concentrated-liquidity inventory P&L cannot be recovered from swaps alone",
+            "netWithRewardAndFullRangeIlProxyPct": null,
+            "netWithRewardAndFullRangeIlProxyAprPct": null
+          }
+        },
+        "d60": {
+          "days": 60,
+          "start": "2026-10-05T00:00:00.000Z",
+          "end": "2026-12-04T00:00:00.000Z",
+          "swapCount": 417,
+          "startPriceTokenBPerTokenA": 44.173935780514,
+          "endPriceTokenBPerTokenA": 42.400819445201,
+          "priceRatio": 0.959861,
+          "volumeUsd": 59163.150797,
+          "feeYieldPct": 0.558365,
+          "feeAprPct": 3.39672,
+          "rewardYieldPct": null,
+          "rewardAprPct": null,
+          "impermanentLossPct": -0.020975,
+          "netVsHoldPct": null,
+          "netVsHoldAprPct": null,
+          "netVsStakingAprPct": null,
+          "managedRange": {
+            "status": "SIMULATED",
+            "rangePct": 20,
+            "edgeBufferPctOfEntry": 4,
+            "timeInRangePct": "UNVERIFIED",
+            "observedSwapsInRangePct": 100,
+            "recenters": 2,
+            "inRangeVolumeUsd": 59163.150797,
+            "totalVolumeUsd": 59163.150797,
+            "feeYieldPct": 0.558365,
+            "recenterCostPct": 1,
+            "netBeforeRewardsAndRangeInventoryPct": -0.441635,
+            "netBeforeRewardsAndRangeInventoryAprPct": -2.686614,
+            "limitation": "Exact time in range and concentrated-liquidity inventory P&L cannot be recovered from swaps alone",
+            "netWithRewardAndFullRangeIlProxyPct": null,
+            "netWithRewardAndFullRangeIlProxyAprPct": null
+          }
+        }
+      },
+      "feeTrend": {
+        "feeYield7dPct": 0.04417,
+        "feeYield30dWeeklyPct": 0.06161,
+        "ratio": 0.716939
+      },
+      "liquidityFlow": {
+        "h24": {
+          "netUsdAtSnapshotPrices": 0.732967,
+          "pctOfCurrentTvl": 0.00083,
+          "amountEvents": 48,
+          "status": "ESTIMATE"
+        },
+        "d7": {
+          "netUsdAtSnapshotPrices": 1.724418,
+          "pctOfCurrentTvl": 0.001953,
+          "amountEvents": 132,
+          "status": "ESTIMATE"
+        },
+        "method": "Signed token deltas at snapshot prices; V2 collection events may make flows incomplete"
+      },
+      "breakEven": {
+        "days": "PENDING_DATA",
+        "swapFeesRoundTripPct": 1,
+        "priceImpactPct": "PENDING_DATA",
+        "reason": "Position size, entry/exit hops and executable price impact are unspecified"
+      }
+    },
+    "action": null,
+    "ts": "2026-12-04T19:09:49.031Z"
+  },
+  {
+    "id": "stader-hbarx",
+    "lane": "route",
+    "asset": "HBARX",
+    "chain": "hedera",
+    "label": "WAIT",
+    "reason": "HBARX realized yield is unverified",
+    "readings": {
+      "status": "UNVERIFIED",
+      "tokenId": "0.0.834116",
+      "exchangeRate": {
+        "status": "LIVE",
+        "contractId": "0.0.1412503",
+        "hbarPerHbarx": 1.44866155,
+        "raw": "144866155",
+        "scale": "100000000",
+        "source": "https://mainnet.mirrornode.hedera.com/api/v1/contracts/call"
+      },
+      "aprPct": 6.54,
+      "protocolRewardFeePct": 10,
+      "exitWaitHours": 24,
+      "windows": {
+        "d30": {
+          "days": 30,
+          "estimatedYieldPct": 0.537534,
+          "status": "UNVERIFIED"
+        },
+        "d60": {
+          "days": 60,
+          "estimatedYieldPct": 1.075068,
+          "status": "UNVERIFIED"
+        }
+      },
+      "breakEven": {
+        "days": "PENDING_DATA",
+        "reason": "Realized yield and exit costs are unknown"
+      }
+    },
+    "action": null,
+    "ts": "2026-12-04T19:09:49.031Z"
+  },
+  {
+    "id": "usdc-usdt0-v2",
+    "lane": "route",
+    "asset": "USDC/USDT0",
+    "chain": "hedera",
+    "label": "WAIT",
+    "reason": "Pool backfill is missing",
+    "readings": {
+      "status": "PENDING_DATA",
+      "windows": {
+        "d30": {
+          "days": 30,
+          "status": "PENDING_DATA"
+        },
+        "d60": {
+          "days": 60,
+          "status": "PENDING_DATA"
+        }
+      },
+      "breakEven": {
+        "days": "PENDING_DATA"
+      },
+      "reward": "Allocation may exist but pool TVL and history are missing"
+    },
+    "action": null,
+    "ts": "2026-12-04T19:09:49.031Z"
+  },
+  {
+    "id": "xsauce",
+    "lane": "route",
+    "asset": "xSAUCE",
+    "chain": "hedera",
+    "label": "WAIT",
+    "reason": "Estimated xSAUCE return is unverified and has SAUCE price risk",
+    "readings": {
+      "status": "UNVERIFIED",
+      "tokenId": "0.0.1460200",
+      "aprPct": 3.2,
+      "windows": {
+        "d30": {
+          "days": 30,
+          "estimatedYieldPct": 0.263014,
+          "status": "UNVERIFIED"
+        },
+        "d60": {
+          "days": 60,
+          "estimatedYieldPct": 0.526027,
+          "status": "UNVERIFIED"
+        }
+      },
+      "breakEven": {
+        "days": "PENDING_DATA",
+        "reason": "Entry asset and network cost are unknown"
+      }
+    },
+    "action": null,
+    "ts": "2026-12-04T19:09:49.031Z"
+  },
+  {
+    "id": "lp-0.0.8315114",
+    "lane": "route",
+    "asset": "HBAR/BONZO",
+    "chain": "hedera",
+    "label": "AVOID",
+    "reason": "30-day net return versus holding the tokens is negative",
+    "readings": {
+      "status": "PARTIAL",
+      "poolId": "0.0.8315114",
+      "version": "v2",
+      "feeTierPct": 0.3,
+      "liquidityUsd": 110634.709738,
+      "tokenTrust": "PENDING_DATA",
+      "reward": {
+        "status": "LIVE_ESTIMATE",
+        "epoch": 80,
+        "allocations": [
+          {
+            "token": "SAUCE",
+            "amount": 16423.6612,
+            "usd": 120.630296
+          }
+        ],
+        "epochRewardUsd": 120.630296,
+        "aprPct": 2.842692,
+        "note": "Projected current epoch allocation over snapshot TVL; position eligibility and payout unverified"
+      },
+      "windows": {
+        "d30": {
+          "days": 30,
+          "start": "2026-11-04T00:00:00.000Z",
+          "end": "2026-12-04T00:00:00.000Z",
+          "swapCount": 742,
+          "startPriceTokenBPerTokenA": 16.393624263757,
+          "endPriceTokenBPerTokenA": 21.474357371871,
+          "priceRatio": 1.309921,
+          "volumeUsd": 91246.130771,
+          "feeYieldPct": 0.206188,
+          "feeAprPct": 2.508619,
+          "rewardYieldPct": 0.233646,
+          "rewardAprPct": 2.842692,
+          "impermanentLossPct": -0.904162,
+          "netVsHoldPct": -0.464328,
+          "netVsHoldAprPct": -5.649327,
+          "netVsStakingAprPct": -8.849327,
+          "managedRange": {
+            "status": "SIMULATED",
+            "rangePct": 20,
+            "edgeBufferPctOfEntry": 4,
+            "timeInRangePct": "UNVERIFIED",
+            "observedSwapsInRangePct": 99.865229,
+            "recenters": 2,
+            "inRangeVolumeUsd": 91241.816926,
+            "totalVolumeUsd": 91246.130771,
+            "feeYieldPct": 0.206178,
+            "recenterCostPct": 0.3,
+            "netBeforeRewardsAndRangeInventoryPct": -0.093822,
+            "netBeforeRewardsAndRangeInventoryAprPct": -1.1415,
+            "limitation": "Exact time in range and concentrated-liquidity inventory P&L cannot be recovered from swaps alone",
+            "netWithRewardAndFullRangeIlProxyPct": -0.764338,
+            "netWithRewardAndFullRangeIlProxyAprPct": -9.299446
+          }
+        },
+        "d60": {
+          "days": 60,
+          "start": "2026-10-05T00:00:00.000Z",
+          "end": "2026-12-04T00:00:00.000Z",
+          "swapCount": 1299,
+          "startPriceTokenBPerTokenA": 15.548540972195,
+          "endPriceTokenBPerTokenA": 21.474357371871,
+          "priceRatio": 1.381117,
+          "volumeUsd": 159709.029508,
+          "feeYieldPct": 0.360893,
+          "feeAprPct": 2.19543,
+          "rewardYieldPct": 0.467292,
+          "rewardAprPct": 2.842692,
+          "impermanentLossPct": -1.289241,
+          "netVsHoldPct": -0.461057,
+          "netVsHoldAprPct": -2.804761,
+          "netVsStakingAprPct": -6.004761,
+          "managedRange": {
+            "status": "SIMULATED",
+            "rangePct": 20,
+            "edgeBufferPctOfEntry": 4,
+            "timeInRangePct": "UNVERIFIED",
+            "observedSwapsInRangePct": 99.923018,
+            "recenters": 5,
+            "inRangeVolumeUsd": 159604.966268,
+            "totalVolumeUsd": 159709.029508,
+            "feeYieldPct": 0.360658,
+            "recenterCostPct": 0.75,
+            "netBeforeRewardsAndRangeInventoryPct": -0.389342,
+            "netBeforeRewardsAndRangeInventoryAprPct": -2.3685,
+            "limitation": "Exact time in range and concentrated-liquidity inventory P&L cannot be recovered from swaps alone",
+            "netWithRewardAndFullRangeIlProxyPct": -1.211291,
+            "netWithRewardAndFullRangeIlProxyAprPct": -7.368687
+          }
+        }
+      },
+      "feeTrend": {
+        "feeYield7dPct": 0.01827,
+        "feeYield30dWeeklyPct": 0.048111,
+        "ratio": 0.379744
+      },
+      "liquidityFlow": {
+        "h24": {
+          "netUsdAtSnapshotPrices": 4.967316,
+          "pctOfCurrentTvl": 0.00449,
+          "amountEvents": 68,
+          "status": "ESTIMATE"
+        },
+        "d7": {
+          "netUsdAtSnapshotPrices": 14.784501,
+          "pctOfCurrentTvl": 0.013363,
+          "amountEvents": 200,
+          "status": "ESTIMATE"
+        },
+        "method": "Signed token deltas at snapshot prices; V2 collection events may make flows incomplete"
+      },
+      "breakEven": {
+        "days": "PENDING_DATA",
+        "swapFeesRoundTripPct": 0.3,
+        "priceImpactPct": "PENDING_DATA",
+        "reason": "Position size, entry/exit hops and executable price impact are unspecified"
+      }
+    },
+    "action": null,
+    "ts": "2026-12-04T19:09:49.031Z"
+  },
+  {
+    "id": "bonzo-lend",
+    "lane": "route",
+    "asset": "Bonzo Lend",
+    "chain": "hedera",
+    "label": "AVOID",
+    "reason": "Exploited July 11 2026 in a $9.05 million oracle attack",
+    "readings": {
+      "status": "EXCLUDED",
+      "windows": {
+        "d30": {
+          "days": 30,
+          "status": "PENDING_DATA"
+        },
+        "d60": {
+          "days": 60,
+          "status": "PENDING_DATA"
+        }
+      },
+      "breakEven": {
+        "days": "PENDING_DATA"
+      }
+    },
+    "action": null,
+    "ts": "2026-12-04T19:09:49.031Z"
+  },
+  {
+    "id": "hliquity",
+    "lane": "route",
+    "asset": "HLiquity",
+    "chain": "hedera",
+    "label": "AVOID",
+    "reason": "Allowance-draining warning; excluded",
+    "readings": {
+      "status": "EXCLUDED",
+      "windows": {
+        "d30": {
+          "days": 30,
+          "status": "PENDING_DATA"
+        },
+        "d60": {
+          "days": 60,
+          "status": "PENDING_DATA"
+        }
+      },
+      "breakEven": {
+        "days": "PENDING_DATA"
+      }
+    },
+    "action": null,
+    "ts": "2026-12-04T19:09:49.031Z"
+  },
+  {
+    "id": "looping",
+    "lane": "route",
+    "asset": "HBARX looping",
+    "chain": "hedera",
+    "label": "AVOID",
+    "reason": "No safe lending market on Hedera",
+    "readings": {
+      "status": "EXCLUDED",
+      "windows": {
+        "d30": {
+          "days": 30,
+          "status": "PENDING_DATA"
+        },
+        "d60": {
+          "days": 60,
+          "status": "PENDING_DATA"
+        }
+      },
+      "breakEven": {
+        "days": "PENDING_DATA"
+      }
+    },
+    "action": null,
+    "ts": "2026-12-04T19:09:49.031Z"
+  }
+]
