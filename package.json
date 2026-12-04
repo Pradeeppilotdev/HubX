@@ -1,0 +1,14 @@
+{
+  "name": "hubx",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "market:snapshot": "node src/market/cli.js",
+    "market:backfill": "node src/market/backfill-cli.js",
+    "test": "node --test"
+  }
+}
