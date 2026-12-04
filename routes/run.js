@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { nativeStakingRate, poolLiquidities, tokenRisks } from './risk.js';
+import { pegReading, STABLECOIN_IDS } from './peg.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const root = path.dirname(here);
@@ -208,6 +209,9 @@ function poolRoute(pool, data, rewards, prices, end, risks, liquidity) {
   const trendRatio = fee7 !== null && fee30Weekly > 0 ? fee7 / fee30Weekly : null;
   const lp24h = flow(pool, pool.events, end - 86400);
   const lp7d = flow(pool, pool.events, end - 7 * 86400);
+  const depeg = Object.fromEntries([pool.tokenA, pool.tokenB].filter(t => STABLECOIN_IDS.has(t.id)).map(t => [t.symbol, pegReading(t)]));
+  const blockedPeg = Object.entries(depeg).filter(([, r]) => r.status === 'BLOCK');
+  const unresolvedPeg = Object.entries(depeg).filter(([, r]) => r.status === 'UNRESOLVED');
   const tokenTrusted = token => risks[token.symbol]?.trusted ?? null;
   const trustA = tokenTrusted(pool.tokenA), trustB = tokenTrusted(pool.tokenB);
   const trusted = trustA === false || trustB === false ? false : trustA === true && trustB === true ? true : null;
@@ -221,17 +225,19 @@ function poolRoute(pool, data, rewards, prices, end, risks, liquidity) {
   const swapFeesRoundTripPct = round(pool.feeBps / 100); // One pool-tier swap each way, if required.
   const readings = { status: ['LIVE_ESTIMATE', 'LIVE_ZERO', 'INPUT_ESTIMATE'].includes(allocation.status) ? 'PARTIAL' : PENDING, poolId: pool.contractId, version: pool.version,
     feeTierPct: round(pool.feeBps / 100), liquidityUsd: round(pool.liquidityUsd), currentLiquidity: liquidity, tokenTrust: trusted === null ? 'UNRESOLVED' : trusted ? 'TRUSTED' : 'UNTRUSTED',
-    tokenRisks: { [pool.tokenA.symbol]: risks[pool.tokenA.symbol], [pool.tokenB.symbol]: risks[pool.tokenB.symbol] },
+    tokenRisks: { [pool.tokenA.symbol]: risks[pool.tokenA.symbol], [pool.tokenB.symbol]: risks[pool.tokenB.symbol] }, depeg,
     strategy: { selected, reason: strategyReason, fullRangeNetAprPct: fullApr, managedRangeNetProxyAprPct: managedApr },
     reward: allocation, windows: { d30: w30, d60: w60 }, feeTrend: { feeYield7dPct: round(fee7), feeYield30dWeeklyPct: round(fee30Weekly), ratio: round(trendRatio) },
     liquidityFlow: { h24: lp24h, d7: lp7d, windowEnd: new Date(end * 1000).toISOString(), method: 'Signed token deltas at snapshot prices through the backfill report end; V2 collection events may make flows incomplete' },
     breakEven: { days: PENDING, swapFeesRoundTripPct, priceImpactPct: PENDING, reason: 'Position size, entry/exit hops and executable price impact are unspecified' } };
   let label = 'WAIT', reason = 'Reward or risk data is missing, so a supply verdict is not verified';
   if (trusted === false) { label = 'AVOID'; reason = [pool.tokenA.symbol, pool.tokenB.symbol].filter(s => risks[s]?.trusted === false).map(s => `${s} is untrusted: ${risks[s].reason}`).join('; '); }
+  else if (blockedPeg.length) { label = 'AVOID'; reason = blockedPeg.map(([symbol, r]) => `${symbol} is ${r.deviationPct}% from its $1 peg, above the 0.50% block threshold`).join('; '); }
   else if (liquidity?.status === 'LIVE_BALANCES_SNAPSHOT_PRICES' && liquidity.liquidityUsd < 50000) { label = 'AVOID'; reason = 'Current pool balances value below $50,000 at snapshot prices'; }
-  else if (liquidity?.status !== 'LIVE_BALANCES_SNAPSHOT_PRICES') reason = 'Current pool liquidity is unresolved';
   else if (lp24h.status === 'ESTIMATE' && lp24h.pctOfCurrentTvl < -25) { label = 'AVOID'; reason = 'Estimated 24-hour liquidity outflow exceeds 25% of current TVL'; }
   else if (w30.netVsHoldPct !== null && w30.netVsHoldPct < 0) { label = 'AVOID'; reason = '30-day net return versus holding the tokens is negative'; }
+  else if (liquidity?.status !== 'LIVE_BALANCES_SNAPSHOT_PRICES') reason = 'Current pool liquidity is unresolved';
+  else if (unresolvedPeg.length) reason = `${unresolvedPeg.map(([symbol]) => symbol).join(' and ')} peg price is unresolved`;
   else if (selected === 'full-range' && w30.netVsHoldAprPct !== null && w30.netVsHoldAprPct > BENCHMARK_APR && trendRatio !== null && trendRatio >= 0.5 && trusted === true) {
     label = 'SUPPLY'; reason = w30.managedRange?.recenters > 0 && managedApr < fullApr ? 'Full range beats staking; too volatile for a tight range' : 'Full-range net yield beats staking with steady fees';
   } else if (trusted === null) reason = 'Token trust flags are missing, so this pool cannot be recommended';
@@ -246,17 +252,27 @@ function rank(route) {
   return [order[route.label], -(route.readings?.windows?.d30?.netVsHoldAprPct ?? -Infinity), route.id];
 }
 function fmt(x, suffix = '') { return typeof x === 'number' ? `${x.toFixed(2)}${suffix}` : '—'; }
+function fmtPeg(readings) { return Object.entries(readings ?? {}).map(([symbol, r]) => `${symbol}: ${r.status === 'UNRESOLVED' ? 'UNRESOLVED' : `${fmt(r.deviationPct, '%')} ${r.status}`}`).join('; ') || '—'; }
 function report(routes, input, live, stader, risks, native, hasInputRewards) {
   const top = routes.find(r => r.label === 'TOP_PICK');
   const headline = top ? `TOP_PICK — ${top.asset}: ${top.reason}` : routes.some(r => r.label === 'STAY_PUT') ? 'STAY_PUT — Nothing beats native staking right now.' : 'WAIT — No route qualifies yet; some market evidence remains unresolved.';
   const lines = ['# HubX DeFi routes', '', `Generated: ${ts}`, `Input: ${path.basename(input)}`, '', `## Overall verdict`, '', headline, '',
-    '## Ranked routes', '', '| Rank | Route | Strategy | Verdict | Pool liquidity | 30d net APR vs hold | 60d net APR vs hold | V2 managed net proxy APR, 30d | 24h LP flow at backfill end | Reason |', '| ---: | --- | --- | --- | ---: | ---: | ---: | ---: | ---: | --- |'];
-  routes.forEach((r, i) => lines.push(`| ${i + 1} | ${r.asset}${r.readings?.version ? ` (${r.readings.version.toUpperCase()})` : ''} | ${r.readings?.strategy?.selected ?? '—'} | ${r.label} | ${typeof r.readings?.currentLiquidity?.liquidityUsd === 'number' ? `$${r.readings.currentLiquidity.liquidityUsd.toLocaleString('en-US', { maximumFractionDigits: 0 })}` : '—'} | ${fmt(r.readings?.windows?.d30?.netVsHoldAprPct, '%')} | ${fmt(r.readings?.windows?.d60?.netVsHoldAprPct, '%')} | ${fmt(r.readings?.windows?.d30?.managedRange?.netWithRewardAndFullRangeIlProxyAprPct, '%')} | ${fmt(r.readings?.liquidityFlow?.h24?.pctOfCurrentTvl, '%')} | ${r.reason} |`));
+    '## Ranked routes', '', '| Rank | Route | Strategy | Verdict | Pool liquidity | Stablecoin peg | 30d net APR vs hold | 60d net APR vs hold | V2 managed net proxy APR, 30d | 24h LP flow at backfill end | Reason |', '| ---: | --- | --- | --- | ---: | --- | ---: | ---: | ---: | ---: | --- |'];
+  routes.forEach((r, i) => lines.push(`| ${i + 1} | ${r.asset}${r.readings?.version ? ` (${r.readings.version.toUpperCase()})` : ''} | ${r.readings?.strategy?.selected ?? '—'} | ${r.label} | ${typeof r.readings?.currentLiquidity?.liquidityUsd === 'number' ? `$${r.readings.currentLiquidity.liquidityUsd.toLocaleString('en-US', { maximumFractionDigits: 0 })}` : '—'} | ${fmtPeg(r.readings?.depeg)} | ${fmt(r.readings?.windows?.d30?.netVsHoldAprPct, '%')} | ${fmt(r.readings?.windows?.d60?.netVsHoldAprPct, '%')} | ${fmt(r.readings?.windows?.d30?.managedRange?.netWithRewardAndFullRangeIlProxyAprPct, '%')} | ${fmt(r.readings?.liquidityFlow?.h24?.pctOfCurrentTvl, '%')} | ${r.reason} |`));
   lines.push('', `Backfill window ends: ${routes.find(r => r.readings?.liquidityFlow)?.readings.liquidityFlow.windowEnd ?? 'UNVERIFIED'}.`, '', '## Live staking and token trust', '', `Native staking benchmark: **${fmt(native.aprPct, '%')} APR** (${native.status}; ${native.note ?? native.reason}).`, '');
   lines.push(`Stader HBARX: **${stader.hbarPerHbarx ?? 'UNVERIFIED'} HBAR/HBARX** now; realized net APR: 7d **${fmt(stader.realized?.d7?.aprPct, '%')}**, 30d **${fmt(stader.realized?.d30?.aprPct, '%')}**, 60d **${fmt(stader.realized?.d60?.aprPct, '%')}**. Exchange-rate growth already reflects Stader's fee.`, '');
   lines.push('| Token | Trust | Age, days | Top-ten share | Admin | Wipe | Freeze | Pause | Supply | Reason |', '| --- | --- | ---: | ---: | --- | --- | --- | --- | --- | --- |');
   for (const [symbol, r] of Object.entries(risks)) lines.push(`| ${symbol} | ${r.status} | ${r.ageDays ?? '—'} | ${fmt(r.holders?.top10SharePct, '%')} | ${r.keys?.admin ?? '—'} | ${r.keys?.wipe ?? '—'} | ${r.keys?.freeze ?? '—'} | ${r.keys?.pause ?? '—'} | ${r.keys?.supply ?? '—'} | ${r.reason} |`);
-  lines.push('', 'HBAR in LP pools is the WHBAR HTS token `0.0.1456986`; native HBAR staking uses the network reward rate. WHBAR and HBARX mint keys are held by verified deposit-backed protocol contracts. WHBAR concentration is skipped because it is 1:1 backed. Current pool liquidity uses live Mirror Node balances valued at backfill snapshot prices.');
+  lines.push('', '### Stablecoin issuer key holders', '', '| Token | Key | On-chain holder |', '| --- | --- | --- |');
+  for (const [symbol, r] of Object.entries(risks).filter(([, value]) => value.issuerControlledStablecoin)) {
+    for (const [name, holder] of Object.entries(r.keyHolders)) {
+      if (holder.type === 'NONE') continue;
+      const identity = holder.type === 'CONTRACT' ? `${holder.contractId} (${holder.verifiedContract ? 'verified contract' : 'unverified contract'})` : holder.type === 'THRESHOLD_KEY' ? `${holder.requiredSignatures ?? '?'}-signature threshold key; SHA-256 ${holder.sha256}` : `${holder.type}; SHA-256 ${holder.sha256 ?? 'unavailable'}`;
+      lines.push(`| ${symbol} | ${name} | ${identity} |`);
+    }
+  }
+  lines.push('', 'Circle USDC threshold keys expose public signer keys, but Mirror Node does not identify the signer account owners. Exact key protobufs are recorded in `routes.json`.');
+  lines.push('', 'HBAR in LP pools is the WHBAR HTS token `0.0.1456986`; native HBAR staking uses the network reward rate. WHBAR and HBARX mint keys are held by verified deposit-backed protocol contracts. WHBAR, USDC, and USDT0 skip concentration for their wrapper or issuer models. Stablecoin peg deviations use the backfill pool USD price against $1; 0.30% is a warning and 0.50% blocks. Current pool liquidity uses live Mirror Node balances valued at backfill snapshot prices.');
   lines.push('', '## Data gaps', '');
   const gaps = [
     native.status === 'LIVE' ? 'Native APR is the best observed eligible-node rate; a client staking to another node may earn less.' : `Native staking uses the ${BENCHMARK_APR}% spec fallback: ${native.reason}.`,
@@ -268,6 +284,7 @@ function report(routes, input, live, stader, risks, native, hasInputRewards) {
     'Exact V2 time in range and concentrated-liquidity inventory P&L are unavailable from swap events; the report includes an observed-swap share and a full-range IL proxy.',
     'LP flow uses backfill events through the report end and token deltas at snapshot prices; V2 burn and collection accounting may be incomplete.',
     'Current pool balances use live Mirror Node reads but backfill token prices, so the current dollar valuation can differ from an executable quote.',
+    'Stablecoin depeg checks use the backfill pool snapshot USD prices, not a live executable quote; refresh the backfill to assess a later peg.',
     'Contract holders below the 0.1% supply scan threshold are not subtracted from the concentration denominator; each reported top-ten account was checked on Mirror Node.',
     ...routes.filter(r => r.readings?.currentLiquidity?.status === 'UNRESOLVED').map(r => `${r.asset} current liquidity is unresolved: ${r.readings.currentLiquidity.reason}.`),
     'Vaults and any future pools absent from the supplied backfill still need historical returns, liquidity and trust evidence.'
@@ -279,6 +296,8 @@ function report(routes, input, live, stader, risks, native, hasInputRewards) {
     `- [Hedera Mirror Node Stader stake manager](${MIRROR_URL}/contracts/${STADER_CONTRACT})`,
     `- [Hedera Mirror Node WHBAR token](${MIRROR_URL}/tokens/0.0.1456986)`,
     `- [Hedera Mirror Node network staking](${MIRROR_URL}/network/stake)`,
+    '- [Circle native USDC on Hedera](https://www.circle.com/multi-chain-usdc/hedera)',
+    '- [USDT0 Hedera deployments](https://docs.usdt0.to/technical-documentation/deployments)',
     '- [Stader Hedera staking audit](https://www.staderlabs.com/docs/Halborn/StaderLabs_Hedera_Stader_Protocol_v3_Smart_Contract_Security_Audit%20final%20.pdf)',
     '- [DefiLlama Hedera Stader adapter](https://github.com/DefiLlama/dimension-adapters/blob/master/fees/stader.ts)',
     '- [Bonzo published treasury and reward accounts](https://docs.bonzo.finance/hub/transparency/accounts-and-contracts)',

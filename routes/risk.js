@@ -1,3 +1,5 @@
+import { createHash } from 'node:crypto';
+
 const BASE = 'https://mainnet.mirrornode.hedera.com/api/v1';
 const knownPoolIds = ['0.0.3964804', '0.0.3951117', '0.0.3964790', '0.0.10418141'];
 const stakingIds = ['0.0.1412503', '0.0.1460199', '0.0.800'];
@@ -11,6 +13,10 @@ const bonzoExcluded = [
 const protocolMintContracts = new Map([
   ['0.0.1456986', { contractId: '0.0.1456985', protocol: 'WHBAR wrapper' }],
   ['0.0.834116', { contractId: '0.0.1412503', protocol: 'Stader liquid staking' }]
+]);
+const stablecoinIssuers = new Map([
+  ['0.0.456858', { symbol: 'USDC', issuer: 'Circle', source: 'https://www.circle.com/multi-chain-usdc/hedera' }],
+  ['0.0.10282787', { symbol: 'USDT0', issuer: 'USDT0 Network', source: 'https://docs.usdt0.to/technical-documentation/deployments' }]
 ]);
 
 function readVarint(bytes, start) {
@@ -27,7 +33,13 @@ function supplyKeyHolder(key) {
   if (!key) return { type: 'NONE' };
   if (key._type !== 'ProtobufEncoded' || !/^(?:[0-9a-f]{2})+$/i.test(key.key)) return { type: 'UNRESOLVED', reason: 'Supply key encoding is unavailable' };
   const bytes = Buffer.from(key.key, 'hex');
-  if (bytes[0] !== 0x0a && bytes[0] !== 0x42) return { type: 'ACCOUNT_OR_MULTISIG', reason: 'Supply key is not a contract ID' };
+  if (bytes[0] === 0x2a) {
+    const outer = readVarint(bytes, 1);
+    const inner = bytes.subarray(outer.offset);
+    const threshold = inner[0] === 0x08 ? readVarint(inner, 1).value : null;
+    return { type: 'THRESHOLD_KEY', requiredSignatures: threshold === null ? null : Number(threshold), protobufHex: key.key, sha256: createHash('sha256').update(bytes).digest('hex'), note: 'Public threshold key does not identify signer account IDs' };
+  }
+  if (bytes[0] !== 0x0a && bytes[0] !== 0x42) return { type: 'ACCOUNT_OR_MULTISIG', protobufHex: key.key, sha256: createHash('sha256').update(bytes).digest('hex'), reason: 'Key is not a contract ID' };
   const outer = readVarint(bytes, 1);
   if (outer.offset + Number(outer.value) !== bytes.length) return { type: 'UNRESOLVED', reason: 'Unexpected contract-key length' };
   const inner = bytes.subarray(outer.offset);
@@ -139,7 +151,16 @@ export async function tokenRisks(data, at = Date.now() / 1000) {
       if (supply <= 0n) throw new Error('Supply unavailable');
       const keys = { admin: !!info.admin_key, wipe: !!info.wipe_key, freeze: !!info.freeze_key, pause: !!info.pause_key, supply: !!info.supply_key };
       const unlimitedMint = keys.supply && info.supply_type === 'INFINITE';
-      const holder = supplyKeyHolder(info.supply_key);
+      const keyHolders = Object.fromEntries(['admin', 'wipe', 'freeze', 'pause', 'supply'].map(name => [name, supplyKeyHolder(info[`${name}_key`])]));
+      const holder = keyHolders.supply;
+      const stablecoin = stablecoinIssuers.get(token.id);
+      if (stablecoin && info.symbol !== stablecoin.symbol) throw new Error(`Stablecoin identity mismatch for ${token.id}`);
+      if (stablecoin) for (const keyHolder of Object.values(keyHolders)) {
+        if (keyHolder.type === 'CONTRACT') {
+          keyHolder.verifiedContract = await isContract(keyHolder.contractId, contractCache);
+          if (!keyHolder.verifiedContract) throw new Error(`Issuer key holder ${keyHolder.contractId} is not a contract`);
+        }
+      }
       const protocol = protocolMintContracts.get(token.id);
       let protocolControlledMint = false;
       if (unlimitedMint && holder.type === 'CONTRACT' && protocol?.contractId === holder.contractId) {
@@ -147,19 +168,21 @@ export async function tokenRisks(data, at = Date.now() / 1000) {
         if (!protocolControlledMint) throw new Error(`Protocol mint holder ${holder.contractId} is not a contract`);
       }
       const excluded = new Set([...pools, ...stakingIds, info.treasury_account_id, ...(symbol === 'BONZO' ? bonzoExcluded : [])]);
-      const holders = token.id === '0.0.1456986' ? { status: 'SKIPPED_1_TO_1_BACKED_WRAPPER', top10SharePct: null, reason: 'WHBAR is 1:1 backed by HBAR' } : await concentration(token.id, supply, excluded, contractCache);
+      const holders = stablecoin ? { status: 'SKIPPED_ISSUER_CONTROLLED_STABLECOIN', top10SharePct: null, reason: 'Issuer-controlled stablecoin concentration is not a rug flag' } : token.id === '0.0.1456986' ? { status: 'SKIPPED_1_TO_1_BACKED_WRAPPER', top10SharePct: null, reason: 'WHBAR is 1:1 backed by HBAR' } : await concentration(token.id, supply, excluded, contractCache);
       const created = info.created_timestamp;
       const age = created ? ageDays(created, at) : null;
       const reasons = [];
-      if (keys.wipe) reasons.push('wipe key exists');
-      if (keys.freeze) reasons.push('freeze key exists');
-      if (keys.pause) reasons.push('pause key exists');
-      if (unlimitedMint && !protocolControlledMint) reasons.push(holder.type === 'CONTRACT' ? 'unverified contract controls unlimited minting' : 'account or multisig controls unlimited minting');
-      if (holders.top10SharePct > 50) reasons.push(`top ten non-excluded holders own ${holders.top10SharePct}%`);
-      const status = reasons.length ? 'UNTRUSTED' : age === null || (unlimitedMint && holder.type === 'UNRESOLVED') ? 'UNRESOLVED' : 'TRUSTED';
-      results[symbol] = { status, trusted: status === 'TRUSTED' ? true : status === 'UNTRUSTED' ? false : null, reason: status === 'TRUSTED' ? protocolControlledMint ? 'protocol-controlled mint (wrapper/liquid staking)' : 'No flagged keys or holder concentration above 50%' : reasons.join('; ') || holder.reason || 'Token age unavailable',
+      if (!stablecoin) {
+        if (keys.wipe) reasons.push('wipe key exists');
+        if (keys.freeze) reasons.push('freeze key exists');
+        if (keys.pause) reasons.push('pause key exists');
+        if (unlimitedMint && !protocolControlledMint) reasons.push(holder.type === 'CONTRACT' ? 'unverified contract controls unlimited minting' : 'account or multisig controls unlimited minting');
+        if (holders.top10SharePct > 50) reasons.push(`top ten non-excluded holders own ${holders.top10SharePct}%`);
+      }
+      const status = reasons.length ? 'UNTRUSTED' : age === null || (!stablecoin && unlimitedMint && holder.type === 'UNRESOLVED') ? 'UNRESOLVED' : 'TRUSTED';
+      results[symbol] = { status, trusted: status === 'TRUSTED' ? true : status === 'UNTRUSTED' ? false : null, reason: status === 'TRUSTED' ? stablecoin ? 'regulated stablecoin, issuer-controlled keys' : protocolControlledMint ? 'protocol-controlled mint (wrapper/liquid staking)' : 'No flagged keys or holder concentration above 50%' : reasons.join('; ') || holder.reason || 'Token age unavailable',
         tokenId: token.id, tokenName: info.name, tokenSymbol: info.symbol, keys, supplyType: info.supply_type, maxSupplyRaw: info.max_supply,
-        unlimitedMint, supplyKeyHolder: { ...holder, protocol: protocolControlledMint ? protocol.protocol : null, verifiedContract: protocolControlledMint }, protocolControlledMint, ageDays: age, createdTimestamp: created ?? null, holders,
+        unlimitedMint, keyHolders, supplyKeyHolder: { ...holder, protocol: protocolControlledMint ? protocol.protocol : null, verifiedContract: protocolControlledMint }, protocolControlledMint, issuerControlledStablecoin: !!stablecoin, issuer: stablecoin?.issuer ?? null, issuerSource: stablecoin?.source ?? null, ageDays: age, createdTimestamp: created ?? null, holders,
         source: `${BASE}/tokens/${token.id}` };
     } catch (e) {
       results[symbol] = { status: 'UNRESOLVED', trusted: null, reason: e.message, tokenId: token.id };
