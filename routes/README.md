@@ -1,26 +1,95 @@
-# HubX DeFi route engine
+# HubX DeFi route engine — agent handoff
 
-Requires Node.js 22 or later. The scorer only reads the supplied backfill and public mainnet endpoints. It never uses a wallet or sends a transaction.
+This folder scores Hedera yield routes from a 60-day SaucerSwap backfill and read-only mainnet data. It writes one verdict per route in the shared `id`, `lane`, `asset`, `chain`, `label`, `reason`, `readings`, `action`, `ts` shape, plus a ranked Markdown report. It uses no wallet, key, or transaction. The externally supplied `DeFi_Engine_Spec.md` is the rule source; `Hedera_Yield_Routes_Research.md` supplies route mechanics, IDs, and fallback observations.
+
+## Run it
+
+From the HubX repository root, with Node.js 22 or later and network access:
 
 ```sh
-node routes/run.js --input market-backfill.json
+node routes/run.js --input routes/market-backfill.json
+node routes/run.js --input routes/market-backfill-v2.json
 ```
 
-The command writes `routes/out/routes.json` and `routes/out/REPORT.md`. Place the supplied 60-day file at `routes/market-backfill.json`, at the repository root, or pass its absolute path with `--input`. The repository ignores `market-backfill.json`, so the input is not committed. With no `--input`, the CLI prefers `market-backfill-v2.json` over `market-backfill.json`, searching the current directory, `routes/`, then `routes/input/`. An explicit `--input` path takes precedence.
+The second command is for the incoming V2 file. Alternatively, put either backfill in the repository root, `routes/`, or `routes/input/` and run `node routes/run.js`; V2 wins when both exist. An explicit `--input` wins over auto-discovery. Each run overwrites `routes/out/routes.json` and `routes/out/REPORT.md`. Backfill JSON files are ignored by Git. Work on `codex-routes`, pull before editing and before pushing, commit only `/routes`, and stop on merge conflicts.
 
-Each verdict uses the shared `id`, `lane`, `asset`, `chain`, `label`, `reason`, `readings`, `action`, and `ts` shape. Missing numbers are `null` with a nearby `PENDING_DATA` or `UNVERIFIED` status. No reward, yield, price impact, or token trust flag is invented.
+## File and folder map
 
-## Calculations
+| Path | Purpose |
+| --- | --- |
+| `routes/run.js` | CLI input selection, LARI and Stader reads, 30/60-day scoring, verdicts, ranking, output generation. |
+| `routes/risk.js` | Mirror Node token trust, smart-contract holder classification, current pool balances, native staking rate. |
+| `routes/market-backfill.json` | Local ignored 60-day input used for the current report. |
+| `routes/market-backfill-v2.json` | Future local ignored input with added V2 pools and rewards. |
+| `routes/out/routes.json` | Generated machine-readable verdict array. |
+| `routes/out/REPORT.md` | Generated ranked routes, top pick or pending decision, trust, rates, and gaps. |
 
-- 30-day and 60-day swap prices are the medians of the first and last ten decoded swap prices. Full-range impermanent loss is `2√k/(1+k) − 1`.
-- LP fee yield is window volume × pool fee × 5/6 ÷ current pool TVL. The current epoch's LARI allocation is annualized over the epoch, valued using prices in the backfill. It is a projection, not realized historical rewards.
-- The V2 simulation starts at entry price ±20%, recenters when a swap reaches 20% of either half-range from its edge (±16% of center), and charges one pool-tier swap fee on half the position per recenter. It credits fees only for in-range observed swaps. Swap events do not reveal exact elapsed time in range or concentrated-liquidity inventory returns, so those fields remain unverified. The reported managed net proxy combines simulated fees, recenter cost, current reward projection, and full-range IL; it is not a realized V2 return.
-- LP mint/burn flows use signed token deltas valued at snapshot prices. V2 burn/collection accounting can be incomplete. The 24-hour flow gate uses that estimate and is labelled as such.
-- Token trust comes from Hedera Mirror Node HTS keys, supply type, creation timestamp, and the ten largest holders after excluding identified pools, treasuries, and staking contracts. The backfill's HBAR pool token is WHBAR `0.0.1456986`, distinct from native HBAR staking. A wipe, freeze, or pause key, an infinite-mint supply key, or a top-ten share above 50% makes that token untrusted. Each token is resolved independently. The holder-share denominator is total supply minus excluded balances; an unknown holder identity is counted. Live pool token balances valued at backfill prices below $50,000 and estimated 24-hour outflow above 25% of snapshot TVL block supply.
-- Each pool records its selected strategy. V2 compares the 30-day full-range net APR with a managed-range proxy. The proxy uses full-range impermanent loss because exact concentrated-liquidity inventory P&L is unavailable, so a higher proxy alone does not make the pool a verified supply recommendation.
-- Native staking APR uses the highest eligible-node daily reward rate from Mirror Node, annualized; 3.2% is used only when the live read fails and is labelled `UNVERIFIED`.
-- Break-even days remain `PENDING_DATA` until position size, entry/exit hops, executable price impact, and network fees are known. The formula is `365 × round-trip cost / (strategy APR − benchmark APR)`.
+## Data sources and endpoints
 
-The engine accepts a future backfill with additional pools. A `rewards` section can provide per-pool `aprPct` or `rewardAprPct`, or `allocationUsd`/`rewardUsd`/`valueUsd` together with `epochDays`; entries may be keyed by contract ID or listed under `pools` or `allocations`. It uses the live LARI endpoint for pools without a usable input reward entry. Unrecognized reward fields stay `PENDING_DATA`.
+| Source | Endpoint or file | Code |
+| --- | --- | --- |
+| Swaps, LP mint/burn events, snapshot TVL, prices, 30/60-day volumes | Supplied backfill JSON | `run.js:args`, `poolWindow`, `flow`, `poolRoute` |
+| Current LARI epoch and pool allocations | `https://api.saucerswap.finance/v2/rewards` | `run.js:liveRewards`, `rewardForPool` |
+| Optional V2 reward overrides | Backfill `rewards` section | `run.js:rewardFromInput` |
+| HTS keys, supply type, treasury, creation time | `https://mainnet.mirrornode.hedera.com/api/v1/tokens/{tokenId}` | `risk.js:tokenRisks` |
+| Holder balances and current pool token balances | `/api/v1/tokens/{tokenId}/balances` | `risk.js:largeHolders`, `concentration`, `poolLiquidities` |
+| Smart-contract identity | `/api/v1/contracts/{accountId}` | `risk.js:isContract` |
+| Native staking network maximum and eligible-node rate | `/api/v1/network/stake`, `/api/v1/network/nodes` | `risk.js:nativeStakingRate` |
+| Stader current/historical exchange rates | `/api/v1/contracts/0.0.1412503`, `/api/v1/contracts/call`, `/api/v1/blocks` | `run.js:staderRate` |
+| Bonzo treasury and staking-reward account identities | `https://docs.bonzo.finance/hub/transparency/accounts-and-contracts` | `risk.js:bonzoExcluded` |
+| Stader contract and fee provenance | `https://github.com/DefiLlama/dimension-adapters/blob/master/fees/stader.ts` and the Stader audit linked in `routes/out/REPORT.md` | `run.js:STADER_CONTRACT`, `staderRate` |
 
-The Stader read calls `getExchangeRate()` and `decimals()` on stake manager `0.0.1412503`, identified in the DefiLlama Hedera adapter and checked against Mirror Node. The research document's candidate `0.0.2917554` returns 404. Mirror Node historical blocks provide the rates 7, 30 and 60 days earlier. Their appreciation is annualized over actual elapsed time and already includes Stader's reward fee; the research's 6.54% observation is only a labelled fallback.
+The backfill labels WHBAR HTS token `0.0.1456986` as `HBAR` in LP pools; native HBAR staking is separate. Stader HBARX is token `0.0.834116`, and its verified manager is contract `0.0.1412503`. `getExchangeRate()` selector `0xe6aa216c` has scale `1e8`, checked using `decimals()` selector `0x313ce567`. Historical 7/30/60-day block calls provide annualized exchange-rate growth already after Stader's 10% reward fee. The research's 6.54% Stader rate and spec's 3.2% native rate are labelled fallbacks only. xSAUCE's 3.2% remains an unverified research estimate.
+
+## Scoring rules and thresholds
+
+| Rule | Location |
+| --- | --- |
+| Swap price = `abs(deltaB / 10^decB) / abs(deltaA / 10^decA)`; first/last ten price medians | `run.js:swapPrice`, `median`, `poolWindow` |
+| Full-range IL = `2√k / (1+k) − 1`, where `k=end/start` | `run.js:poolWindow` |
+| Fee yield = volume × fee tier × `5/6` ÷ snapshot TVL; annualize × `365/days` | `run.js:poolWindow`, `poolRoute` |
+| Current LARI epoch rewards are annualized; a pool absent from a successfully fetched epoch gets **zero**, while a failed fetch is `UNVERIFIED` | `run.js:liveRewards`, `rewardForPool` (`LIVE_ZERO`) |
+| Input reward APR/allocation overrides live LARI when present; missing required input fields are `PENDING_DATA` | `run.js:rewardFromInput`, `poolRoute` |
+| 30/60-day full-range net versus hold = fees + projected rewards + IL; net APR versus staking subtracts live native APR | `run.js:poolWindow`; `BENCHMARK_APR` set in `main` from `risk.js:nativeStakingRate` |
+| V2 managed range ±20%; recenter at ±16%; cost one pool-tier fee on half the position; earn fees only on in-range observed swap volume | `run.js:managed`, `poolWindow` |
+| Select full range when its 30-day net APR meets or exceeds the managed proxy; V1 uses full range | `run.js:poolRoute` strategy block |
+| Recent 7-day fee pace must be at least **50%** of 30-day weekly pace | `run.js:poolRoute` `trendRatio >= 0.5` |
+| LP flow = signed mint/burn deltas at snapshot prices over 24h/7d before backfill end, divided by snapshot TVL | `run.js:flow`, `poolRoute` |
+| AVOID when a token is untrusted, current pool balances valued at snapshot prices are below **$50,000**, 24h LP outflow exceeds **25%**, or 30-day net versus hold is negative | `run.js:poolRoute` verdict chain |
+| SUPPLY when trusted, live liquidity is known and above floor, full-range 30-day APR beats native staking, and fee pace passes 50% | `run.js:poolRoute` verdict chain |
+| TOP_PICK is highest 30-day net APR among SUPPLY; STAY_PUT only with complete required pool data and no qualifier; else WAIT | `run.js:main` selection block |
+| Native APR = best eligible-node daily tinybar reward per HBAR × `365 / 1e8 × 100`; 3.2% fallback is `UNVERIFIED` | `risk.js:nativeStakingRate` |
+| Break-even = `365 × round-trip cost / (strategy APR − benchmark APR)`; days stay `PENDING_DATA` without size, hops, network cost and executable price impact | `run.js:poolRoute` `breakEven` |
+
+The spec also lists health warnings/blocks for swap price impact (0.30%/1.00%), HBARX redemption deviation (0.50%/2.00%), stablecoin deviation (0.30%/0.50%), position size/TVL (1%/5%), liquidity decline (10% warning/25% block), and reward APR drop (20% warning/re-evaluate). Only the 25% liquidity-flow block is enforceable with supplied data. The other thresholds currently live only in `DeFi_Engine_Spec.md`; executable quote, size, or historical reward data is needed before applying them without guessing.
+
+## Token trust
+
+`risk.js:tokenRisks` reads HTS admin, wipe, freeze, pause, and supply keys, supply type, age, and balances for each pool token. It records each key. A wipe/freeze/pause key, plain-account or multisig unlimited-mint supply key, or top-ten non-contract holder share above **50%** makes a token `UNTRUSTED`. An unknown unlimited-mint contract key is flagged until its protocol is verified. Missing evidence makes only that token `UNRESOLVED`; pools containing it cannot receive SUPPLY. Token age is recorded, with no invented age threshold.
+
+**Protocol-controlled mint exception:** `risk.js:supplyKeyHolder` decodes the Mirror Node protobuf key. `risk.js:protocolMintContracts` recognizes only WHBAR `0.0.1456986` → wrapper contract `0.0.1456985` and HBARX `0.0.834116` → Stader contract `0.0.1412503`. `isContract` confirms each key holder is an actual mainnet contract. For these deposit-backed mint keys, infinite supply is not a rug flag. The output records `supplyKeyHolder`, `protocolControlledMint: true`, and, absent other flags, reason `protocol-controlled mint (wrapper/liquid staking)`. WHBAR concentration is skipped because it is 1:1 backed by HBAR.
+
+For other tokens, `risk.js:largeHolders` scans holders above **0.1% of supply**, checking each candidate with `/contracts/{accountId}`. All identified smart contracts are excluded from the top ten, along with documented pool, treasury, and staking accounts, including Bonzo's published accounts. `concentration` subtracts their balances from the denominator and records the included top ten and excluded accounts. Contracts below the scan threshold remain a denominator limitation, disclosed in the output.
+
+## Route coverage and verdicts
+
+`run.js:main` emits native staking, Stader HBARX, every input LP pool, xSAUCE, HBAR/USDC V2, HBAR/SAUCE V2, USDC/USDT0 V2, ICHI vaults, Bonzo Vaults, Bonzo Lend, HLiquity, and HBARX looping. Missing V2 pools and vault returns are WAIT. Bonzo Lend, HLiquity and looping are policy AVOID entries from the spec. Each pool's `readings.strategy.selected` says `full-range` or `managed-range`; each verdict has a one-line plain-English reason. The current backfill ranks HBAR/DOVU full range as TOP_PICK; reruns can change that.
+
+## Known gaps and limitations
+
+- Backfill LP flow ends at the report timestamp, not the current moment. V2 burn/collection accounting may make its 24h/7d flow estimates incomplete.
+- Pool balances are live, but their dollar values use backfill prices. Fee and reward yields use backfill TVL. They are estimates, not executable quotes.
+- Current-epoch LARI rewards are projected across historical 30/60-day windows; past accrual, eligibility and payout are unverified. A successful epoch with no pool row is zero; a failed fetch is unverified.
+- Exact V2 time in range and concentrated-liquidity inventory P&L cannot be reconstructed from swaps. Managed results report observed-swap share and use full-range IL as an explicitly labelled proxy.
+- Top-ten candidates are checked against Mirror Node contracts. Contract balances below the 0.1% supply scan threshold remain in the denominator; borderline concentration needs a fuller crawl.
+- Position size, entry/exit paths, price impact, network fees and Stader redemption costs are unavailable; break-even days and several health gates remain `PENDING_DATA`.
+- Incoming V2 data and vault evidence are absent. The scorer loads added pools and reward rows automatically when supplied.
+- TOP_PICK currently ranks by 30-day APR. The spec's qualitative bonus for steady LP inflow has no numeric weight and is not invented here.
+
+## Next steps
+
+1. Add `market-backfill-v2.json` in `routes/`, rerun, and review USDC/USDT0 trust and added pool verdicts.
+2. Add current prices, executable quote depth, position size, and entry/exit paths for price-impact gates and break-even days.
+3. Add a live trailing LP-event window and verified historical LARI accruals, retaining the backfill endpoint for reproducibility.
+4. Obtain V2 position inventory and elapsed time in range to replace the managed IL proxy.
+5. Extend contract-holder scanning below the threshold for tokens near 50%, and maintain the protocol mint allowlist as contracts change.

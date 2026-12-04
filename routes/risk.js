@@ -8,6 +8,62 @@ const bonzoExcluded = [
   '0.0.8302193', '0.0.8312259', '0.0.8326196',
   '0.0.8326242', '0.0.8326207', '0.0.8326258', '0.0.8489913'
 ];
+const protocolMintContracts = new Map([
+  ['0.0.1456986', { contractId: '0.0.1456985', protocol: 'WHBAR wrapper' }],
+  ['0.0.834116', { contractId: '0.0.1412503', protocol: 'Stader liquid staking' }]
+]);
+
+function readVarint(bytes, start) {
+  let value = 0n, shift = 0n, offset = start;
+  while (offset < bytes.length && shift <= 63n) {
+    const byte = bytes[offset++];
+    value |= BigInt(byte & 0x7f) << shift;
+    if (!(byte & 0x80)) return { value, offset };
+    shift += 7n;
+  }
+  throw new Error('Malformed protobuf varint in supply key');
+}
+function supplyKeyHolder(key) {
+  if (!key) return { type: 'NONE' };
+  if (key._type !== 'ProtobufEncoded' || !/^(?:[0-9a-f]{2})+$/i.test(key.key)) return { type: 'UNRESOLVED', reason: 'Supply key encoding is unavailable' };
+  const bytes = Buffer.from(key.key, 'hex');
+  if (bytes[0] !== 0x0a && bytes[0] !== 0x42) return { type: 'ACCOUNT_OR_MULTISIG', reason: 'Supply key is not a contract ID' };
+  const outer = readVarint(bytes, 1);
+  if (outer.offset + Number(outer.value) !== bytes.length) return { type: 'UNRESOLVED', reason: 'Unexpected contract-key length' };
+  const inner = bytes.subarray(outer.offset);
+  if (inner[0] !== 0x18) return { type: 'UNRESOLVED', reason: 'Contract key has no numeric contract ID' };
+  const number = readVarint(inner, 1);
+  if (number.offset !== inner.length) return { type: 'UNRESOLVED', reason: 'Unexpected contract-key fields' };
+  return { type: 'CONTRACT', contractId: `0.0.${number.value}` };
+}
+
+async function isContract(account, cache) {
+  if (!cache.has(account)) cache.set(account, (async () => {
+    for (let attempt = 0; attempt < 3; attempt++) {
+      const r = await fetch(`${BASE}/contracts/${account}`, { signal: AbortSignal.timeout(12000), headers: { accept: 'application/json' } });
+      if (r.status === 404) return false;
+      if (r.status === 429 || r.status >= 500) { await new Promise(resolve => setTimeout(resolve, 400 * (attempt + 1))); continue; }
+      if (!r.ok) throw new Error(`Unable to classify holder ${account}: HTTP ${r.status}`);
+      const body = await r.json();
+      if (body.contract_id !== account) throw new Error(`Contract identity mismatch for ${account}`);
+      return true;
+    }
+    throw new Error(`Unable to classify holder ${account}: Mirror Node throttled`);
+  })());
+  return cache.get(account);
+}
+async function mapLimited(items, limit, fn) {
+  const output = new Array(items.length);
+  let cursor = 0;
+  await Promise.all(Array.from({ length: Math.min(limit, items.length) }, async () => {
+    for (;;) {
+      const i = cursor++;
+      if (i >= items.length) return;
+      output[i] = await fn(items[i]);
+    }
+  }));
+  return output;
+}
 
 async function get(url, preciseBalances = false) {
   for (let attempt = 0; attempt < 3; attempt++) {
@@ -31,14 +87,12 @@ async function excludedBalance(tokenId, account) {
   return BigInt(p.balances?.find(x => x.account === account)?.balance ?? 0);
 }
 
-async function largeHolders(tokenId, supply, excluded) {
+async function largeHolders(tokenId, supply, excluded, contractCache) {
   let threshold = supply / 1000n; // At most 1000 balances can exceed 0.1% of supply.
   if (threshold < 1n) threshold = 1n;
-  let candidates = [];
   for (let pass = 0; pass < 3; pass++) {
-    const route = tokenId === 'HBAR' ? '/balances' : `/tokens/${tokenId}/balances`;
-    let next = `${BASE}${route}?account.balance=gte:${threshold}&limit=100`;
-    candidates = [];
+    let next = `${BASE}/tokens/${tokenId}/balances?account.balance=gte:${threshold}&limit=100`;
+    const candidates = [];
     let pages = 0;
     while (next) {
       if (++pages > 100) throw new Error('Holder query exceeded 100 pages');
@@ -46,30 +100,34 @@ async function largeHolders(tokenId, supply, excluded) {
       for (const x of p.balances ?? []) if (BigInt(x.balance) >= threshold) candidates.push({ account: x.account, balance: BigInt(x.balance) });
       next = p.links?.next ? new URL(p.links.next, BASE).href : null;
     }
-    if (candidates.filter(x => !excluded.has(x.account)).length >= 10 || threshold === 1n) break;
+    const unlisted = candidates.filter(x => !excluded.has(x.account));
+    const classifications = await mapLimited(unlisted, 12, x => isContract(x.account, contractCache));
+    const contractHolders = unlisted.filter((_, i) => classifications[i]);
+    const eligible = unlisted.filter((_, i) => !classifications[i]).sort((a, b) => a.balance === b.balance ? 0 : a.balance > b.balance ? -1 : 1);
+    if (eligible.length >= 10) return { top: eligible.slice(0, 10), contractHolders, threshold, candidateCount: candidates.length };
+    if (threshold === 1n) break;
     threshold /= 10n;
     if (threshold < 1n) threshold = 1n;
   }
-  const eligible = candidates.filter(x => !excluded.has(x.account)).sort((a, b) => a.balance === b.balance ? 0 : a.balance > b.balance ? -1 : 1);
-  if (eligible.length < 10) throw new Error('Fewer than ten non-excluded holders found');
-  return { top: eligible.slice(0, 10), threshold, candidateCount: candidates.length };
+  throw new Error('Fewer than ten non-contract holders found within scan limit');
 }
 
-async function concentration(tokenId, supply, excluded) {
+async function concentration(tokenId, supply, excluded, contractCache) {
   const [holders, excludedValues] = await Promise.all([
-    largeHolders(tokenId, supply, excluded),
+    largeHolders(tokenId, supply, excluded, contractCache),
     Promise.all([...excluded].map(async account => ({ account, balance: await excludedBalance(tokenId, account) })))
   ]);
-  const excludedTotal = excludedValues.reduce((sum, x) => sum + x.balance, 0n);
+  const excludedTotal = excludedValues.reduce((sum, x) => sum + x.balance, 0n) + holders.contractHolders.reduce((sum, x) => sum + x.balance, 0n);
   const denominator = supply - excludedTotal;
   if (denominator <= 0n) throw new Error('Excluded balances exceed supply');
   const topTotal = holders.top.reduce((sum, x) => sum + x.balance, 0n);
-  return { status: 'LIVE', top10SharePct: pct(topTotal, denominator), top10: holders.top.map(x => ({ account: x.account, rawBalance: x.balance.toString() })), eligibleSupplyRaw: denominator.toString(), excluded: excludedValues.filter(x => x.balance > 0n).map(x => ({ account: x.account, rawBalance: x.balance.toString() })), scannedAboveThreshold: holders.candidateCount, thresholdRaw: holders.threshold.toString(), source: `${BASE}/${tokenId === 'HBAR' ? 'balances' : `tokens/${tokenId}/balances`}` };
+  return { status: 'LIVE', top10SharePct: pct(topTotal, denominator), top10: holders.top.map(x => ({ account: x.account, rawBalance: x.balance.toString() })), eligibleSupplyRaw: denominator.toString(), excluded: [...excludedValues.filter(x => x.balance > 0n).map(x => ({ account: x.account, rawBalance: x.balance.toString(), reason: 'Known pool, treasury or staking account' })), ...holders.contractHolders.map(x => ({ account: x.account, rawBalance: x.balance.toString(), reason: 'Mirror Node smart contract' }))], scannedAboveThreshold: holders.candidateCount, thresholdRaw: holders.threshold.toString(), limitation: 'Smart contracts below the scan threshold are not subtracted from the denominator', source: `${BASE}/tokens/${tokenId}/balances` };
 }
 
 export async function tokenRisks(data, at = Date.now() / 1000) {
   const pools = new Set([...knownPoolIds, ...data.pools.map(p => p.contractId)]);
   const symbols = new Map();
+  const contractCache = new Map();
   for (const p of data.pools) for (const t of [p.tokenA, p.tokenB]) symbols.set(t.symbol, t);
   const results = {};
   for (const symbol of new Set(['HBAR', 'SAUCE', 'DOVU', 'gib', 'BONZO', 'HBARX', ...symbols.keys()])) {
@@ -81,20 +139,27 @@ export async function tokenRisks(data, at = Date.now() / 1000) {
       if (supply <= 0n) throw new Error('Supply unavailable');
       const keys = { admin: !!info.admin_key, wipe: !!info.wipe_key, freeze: !!info.freeze_key, pause: !!info.pause_key, supply: !!info.supply_key };
       const unlimitedMint = keys.supply && info.supply_type === 'INFINITE';
+      const holder = supplyKeyHolder(info.supply_key);
+      const protocol = protocolMintContracts.get(token.id);
+      let protocolControlledMint = false;
+      if (unlimitedMint && holder.type === 'CONTRACT' && protocol?.contractId === holder.contractId) {
+        protocolControlledMint = await isContract(holder.contractId, contractCache);
+        if (!protocolControlledMint) throw new Error(`Protocol mint holder ${holder.contractId} is not a contract`);
+      }
       const excluded = new Set([...pools, ...stakingIds, info.treasury_account_id, ...(symbol === 'BONZO' ? bonzoExcluded : [])]);
-      const holders = await concentration(token.id, supply, excluded);
+      const holders = token.id === '0.0.1456986' ? { status: 'SKIPPED_1_TO_1_BACKED_WRAPPER', top10SharePct: null, reason: 'WHBAR is 1:1 backed by HBAR' } : await concentration(token.id, supply, excluded, contractCache);
       const created = info.created_timestamp;
       const age = created ? ageDays(created, at) : null;
       const reasons = [];
       if (keys.wipe) reasons.push('wipe key exists');
       if (keys.freeze) reasons.push('freeze key exists');
       if (keys.pause) reasons.push('pause key exists');
-      if (unlimitedMint) reasons.push('supply key permits unlimited minting');
+      if (unlimitedMint && !protocolControlledMint) reasons.push(holder.type === 'CONTRACT' ? 'unverified contract controls unlimited minting' : 'account or multisig controls unlimited minting');
       if (holders.top10SharePct > 50) reasons.push(`top ten non-excluded holders own ${holders.top10SharePct}%`);
-      const status = reasons.length ? 'UNTRUSTED' : age === null ? 'UNRESOLVED' : 'TRUSTED';
-      results[symbol] = { status, trusted: status === 'TRUSTED' ? true : status === 'UNTRUSTED' ? false : null, reason: status === 'TRUSTED' ? 'No flagged keys or holder concentration above 50%' : reasons.join('; ') || 'Token age unavailable',
+      const status = reasons.length ? 'UNTRUSTED' : age === null || (unlimitedMint && holder.type === 'UNRESOLVED') ? 'UNRESOLVED' : 'TRUSTED';
+      results[symbol] = { status, trusted: status === 'TRUSTED' ? true : status === 'UNTRUSTED' ? false : null, reason: status === 'TRUSTED' ? protocolControlledMint ? 'protocol-controlled mint (wrapper/liquid staking)' : 'No flagged keys or holder concentration above 50%' : reasons.join('; ') || holder.reason || 'Token age unavailable',
         tokenId: token.id, tokenName: info.name, tokenSymbol: info.symbol, keys, supplyType: info.supply_type, maxSupplyRaw: info.max_supply,
-        unlimitedMint, ageDays: age, createdTimestamp: created ?? null, holders,
+        unlimitedMint, supplyKeyHolder: { ...holder, protocol: protocolControlledMint ? protocol.protocol : null, verifiedContract: protocolControlledMint }, protocolControlledMint, ageDays: age, createdTimestamp: created ?? null, holders,
         source: `${BASE}/tokens/${token.id}` };
     } catch (e) {
       results[symbol] = { status: 'UNRESOLVED', trusted: null, reason: e.message, tokenId: token.id };

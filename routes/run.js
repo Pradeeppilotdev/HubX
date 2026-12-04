@@ -104,7 +104,7 @@ async function staderRate() {
 function rewardForPool(id, liquidityUsd, rewards, prices) {
   if (rewards.status !== 'LIVE') return { status: UNVERIFIED, aprPct: null, reason: rewards.reason };
   const rows = rewards.pools.filter(r => r.contractId === id);
-  if (!rows.length) return { status: PENDING, aprPct: null, reason: 'No current epoch allocation for this pool' };
+  if (!rows.length) return { status: 'LIVE_ZERO', aprPct: 0, epoch: rewards.epoch, epochRewardUsd: 0, reason: 'No current-epoch LARI allocation' };
   let usd = 0;
   const allocations = [];
   for (const row of rows) {
@@ -219,7 +219,7 @@ function poolRoute(pool, data, rewards, prices, end, risks, liquidity) {
     w30.managedRange?.recenters > 0 && fullApr !== null && managedApr !== null ? 'Full range beats the managed proxy; price moves cause costly recenters' :
     'Full range is the better verified choice on available data';
   const swapFeesRoundTripPct = round(pool.feeBps / 100); // One pool-tier swap each way, if required.
-  const readings = { status: ['LIVE_ESTIMATE', 'INPUT_ESTIMATE'].includes(allocation.status) ? 'PARTIAL' : PENDING, poolId: pool.contractId, version: pool.version,
+  const readings = { status: ['LIVE_ESTIMATE', 'LIVE_ZERO', 'INPUT_ESTIMATE'].includes(allocation.status) ? 'PARTIAL' : PENDING, poolId: pool.contractId, version: pool.version,
     feeTierPct: round(pool.feeBps / 100), liquidityUsd: round(pool.liquidityUsd), currentLiquidity: liquidity, tokenTrust: trusted === null ? 'UNRESOLVED' : trusted ? 'TRUSTED' : 'UNTRUSTED',
     tokenRisks: { [pool.tokenA.symbol]: risks[pool.tokenA.symbol], [pool.tokenB.symbol]: risks[pool.tokenB.symbol] },
     strategy: { selected, reason: strategyReason, fullRangeNetAprPct: fullApr, managedRangeNetProxyAprPct: managedApr },
@@ -256,7 +256,7 @@ function report(routes, input, live, stader, risks, native) {
   lines.push(`Stader HBARX: **${stader.hbarPerHbarx ?? 'UNVERIFIED'} HBAR/HBARX** now; realized net APR: 7d **${fmt(stader.realized?.d7?.aprPct, '%')}**, 30d **${fmt(stader.realized?.d30?.aprPct, '%')}**, 60d **${fmt(stader.realized?.d60?.aprPct, '%')}**. Exchange-rate growth already reflects Stader's fee.`, '');
   lines.push('| Token | Trust | Age, days | Top-ten share | Admin | Wipe | Freeze | Pause | Supply | Reason |', '| --- | --- | ---: | ---: | --- | --- | --- | --- | --- | --- |');
   for (const [symbol, r] of Object.entries(risks)) lines.push(`| ${symbol} | ${r.status} | ${r.ageDays ?? '—'} | ${fmt(r.holders?.top10SharePct, '%')} | ${r.keys?.admin ?? '—'} | ${r.keys?.wipe ?? '—'} | ${r.keys?.freeze ?? '—'} | ${r.keys?.pause ?? '—'} | ${r.keys?.supply ?? '—'} | ${r.reason} |`);
-  lines.push('', 'HBAR in LP pools is the WHBAR HTS token `0.0.1456986`; native HBAR staking uses the network reward rate. Current pool liquidity uses live Mirror Node balances valued at backfill snapshot prices. An infinite supply key is flagged under the requested rule even when assigned to a wrapper or staking contract.');
+  lines.push('', 'HBAR in LP pools is the WHBAR HTS token `0.0.1456986`; native HBAR staking uses the network reward rate. WHBAR and HBARX mint keys are held by verified deposit-backed protocol contracts. WHBAR concentration is skipped because it is 1:1 backed. Current pool liquidity uses live Mirror Node balances valued at backfill snapshot prices.');
   lines.push('', '## Data gaps', '');
   const gaps = [
     native.status === 'LIVE' ? 'Native APR is the best observed eligible-node rate; a client staking to another node may earn less.' : `Native staking uses the ${BENCHMARK_APR}% spec fallback: ${native.reason}.`,
@@ -267,6 +267,7 @@ function report(routes, input, live, stader, risks, native) {
     'Exact V2 time in range and concentrated-liquidity inventory P&L are unavailable from swap events; the report includes an observed-swap share and a full-range IL proxy.',
     'LP flow uses backfill events through the report end and token deltas at snapshot prices; V2 burn and collection accounting may be incomplete.',
     'Current pool balances use live Mirror Node reads but backfill token prices, so the current dollar valuation can differ from an executable quote.',
+    'Contract holders below the 0.1% supply scan threshold are not subtracted from the concentration denominator; each reported top-ten account was checked on Mirror Node.',
     ...routes.filter(r => r.readings?.currentLiquidity?.status === 'UNRESOLVED').map(r => `${r.asset} current liquidity is unresolved: ${r.readings.currentLiquidity.reason}.`),
     'Pools absent from the supplied backfill still need historical swaps, liquidity and token trust evidence.'
   ];
@@ -302,7 +303,7 @@ async function main() {
   const stader60 = stader.realized?.d60;
   const staderApr = stader30?.status === 'LIVE' ? stader30.aprPct : STADER_FALLBACK_APR;
   const staderLabel = hbarxRisk?.trusted === false ? 'AVOID' : 'WAIT';
-  const staderReason = hbarxRisk?.trusted === false ? `HBARX is untrusted: ${hbarxRisk.reason}` : stader30?.status === 'LIVE' && stader30.aprPct <= BENCHMARK_APR ? 'Realized HBARX APR does not beat native staking' : 'HBARX exit costs or token trust remain unresolved';
+  const staderReason = hbarxRisk?.trusted === false ? `HBARX is untrusted: ${hbarxRisk.reason}` : hbarxRisk?.trusted === null ? 'HBARX token trust is unresolved' : stader30?.status === 'LIVE' && stader30.aprPct <= BENCHMARK_APR ? 'Realized HBARX APR does not beat native staking' : 'HBARX exit costs remain unresolved';
   const routes = [
     verdict('native-hbar-staking', 'HBAR', 'WAIT', 'Native staking is the live network benchmark', { status: native.status, aprPct: BENCHMARK_APR, source: native.source, rate: native, tokenRisk: { status: 'NATIVE_ASSET', reason: 'Native HBAR has no HTS token keys' }, windows: { d30: { days: 30, aprPct: BENCHMARK_APR, yieldPct: round(BENCHMARK_APR * 30 / 365) }, d60: { days: 60, aprPct: BENCHMARK_APR, yieldPct: round(BENCHMARK_APR * 60 / 365) } }, breakEven: { days: PENDING, reason: 'Network transaction fee is unknown' } }),
     verdict('stader-hbarx', 'HBARX', staderLabel, staderReason, { status: stader30?.status === 'LIVE' ? 'LIVE_PARTIAL' : UNVERIFIED, tokenId: '0.0.834116', tokenRisk: hbarxRisk, exchangeRate: stader, aprPct: staderApr, fallbackAprPct: STADER_FALLBACK_APR, protocolRewardFeePct: 10, exitWaitHours: 24, windows: { d7: stader.realized?.d7 ?? { status: UNVERIFIED }, d30: stader30?.status === 'LIVE' ? { ...stader30, days: 30 } : { days: 30, estimatedYieldPct: round(STADER_FALLBACK_APR * 30 / 365), status: UNVERIFIED }, d60: stader60?.status === 'LIVE' ? { ...stader60, days: 60 } : { days: 60, estimatedYieldPct: round(STADER_FALLBACK_APR * 60 / 365), status: UNVERIFIED } }, breakEven: { days: PENDING, reason: 'Exit costs are unknown' } })
