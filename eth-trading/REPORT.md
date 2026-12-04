@@ -1,93 +1,129 @@
 # eth-trading — Step 2: pot discovery + signals
 
-Generated 2026-12-04 20:27 UTC from `data/eth.db` (7.0 MB) and `out/`. Ethereum mainnet, read-only, no wallets. Verdicts refresh every 2 minutes in `out/verdicts.json`.
+Generated 2026-12-04 21:12 UTC from `data/eth.db` (14.2 MB) and `out/`. Ethereum mainnet, read-only, no wallets. Verdicts refresh every 2 minutes in `out/verdicts.json`.
 
 ## Pot
 
-- **Size: 49 active** (+0 held as untrusted for diagnosis). The target is 150, the soft minimum 100 and the hard maximum 200.
-- **Sources.** GMGN `/v1/market/rank` run 1 at 2026-12-04 20:16 UTC made 12/12 ranking calls (5m/1h/6h/24h × volume/swaps/price change, top 100 each, filter `not_honeypot`), giving **268 unique tokens** with full provenance in `gmgn_obs`. GMGN only nominates tokens. Each pool is proven on-chain through the approved factories (Uniswap v2, Uniswap v3 at 100/500/3000/10000, PancakeSwap v3 at 100/500/2500/10000) against WETH, USDC, USDT and DAI, with `factory()` and `token0()` checked on the pool itself.
-- **Authoritative pools by venue:** v2 13, v3 36.
-- **Lanes:** normal 49. Fresh-pool factory events seen: 5 (scanned from PairCreated/PoolCreated). Only pools whose token is also in the current GMGN set, and that are its first credible liquid WETH/stable market, can enter the Fresh lane.
-- **GoPlus security** (12h cache): PASS 39, FAIL 2, UNRESOLVED 8. An UNRESOLVED token can sit in the pot, but its verdict is UNTRUSTED until GoPlus answers.
-- **Majors (benchmarks, outside the count):** ETH=WETH (v3 vs USDC), BTC=WBTC (v3 vs WETH), GOLD=PAXG (v2 vs WETH), GOLD=XAUt (v3 vs USDT). Pegged/wrapped copies grouped under their underlying this run: weETH→ETH, tBTC→BTC, cbBTC→BTC, cirBTC→BTC, rETH→ETH.
+- **Size: 86 active** (+0 held as untrusted for diagnosis). The target is 150, the soft minimum 100 and the hard maximum 200.
+- **Sources.** GMGN `/v1/market/rank` run 2 at 2026-12-04 21:05 UTC made 12/12 ranking calls (5m/1h/6h/24h × volume/swaps/price change, top 100 each, filter `not_honeypot`), giving **210 unique tokens** with full provenance in `gmgn_obs`. GMGN only nominates tokens. Each pool is proven on-chain through the approved factories (Uniswap v2, Uniswap v3 at 100/500/3000/10000, PancakeSwap v3 at 100/500/2500/10000) against WETH, USDC, USDT and DAI, with `factory()` and `token0()` checked on the pool itself.
+- **Authoritative pools by venue:** pcs_v3 1, v2 32, v3 53.
+- **Lanes:** normal 86. Fresh-pool factory events seen: 5 (scanned from PairCreated/PoolCreated). Only pools whose token is also in the current GMGN set, and that are its first credible liquid WETH/stable market, can enter the Fresh lane.
+- **GoPlus security** (12h cache): PASS 71, FAIL 5, UNRESOLVED 15. An UNRESOLVED token can sit in the pot, but its verdict is UNTRUSTED until GoPlus answers.
+- **Majors (benchmarks, outside the count):** ETH=WETH (v3 vs USDC), BTC=WBTC (v3 vs WETH), GOLD=PAXG (v2 vs WETH), GOLD=XAUt (v3 vs USDT). Pegged/wrapped copies grouped under their underlying this run: tBTC→BTC, weETH→ETH, cbBTC→BTC, rETH→ETH, cirBTC→BTC.
 
-### Picker (run 1)
+### Picker (run 2)
 
-49 of 249 candidates pass and 200 fail. normal fail 200, normal pass 47, normal(relaxed) pass 2.
+85 of 191 candidates pass and 106 fail. normal fail 106, normal pass 85.
 
 | Fail reason | Tokens |
 |---|---|
-| vol24<50k | 158 |
-| swaps24<40 | 81 |
-| liq<50k | 64 |
-| no approved authoritative pool | 39 |
-| security FAIL | 2 |
+| txns24<100 | 68 |
+| no approved authoritative pool | 32 |
+| liq<5k | 12 |
+| security FAIL | 5 |
 
-Gates: Normal requires authoritative liquidity ≥ $50k, 24h swaps ≥ 40, 24h volume ≥ $50k, a usable price and an approved pool. Fresh requires age ≥ 45m, liquidity ≥ $25k, ≥ 20 swaps, volume ≥ $15k and no hard security failure. Liquidity is the authoritative pool's on-chain reserves. Swaps and volume are summed over the token's measured approved pools.
+Gates (original Petty Larceny Picker): Normal requires authoritative liquidity ≥ $5k, ≥ 100 transactions in 24h, a usable price and a valid approved authoritative pool. Fresh requires pool age > 20 min, ≥ 50 transactions and liquidity ≥ $3k. No volume floor in either lane. GoPlus security and factory pool-authority checks apply to both. Liquidity is the authoritative pool's on-chain reserves. Transactions are 24h Swap events summed over the token's measured approved pools (Uniswap counted exactly up to 200 per pool via the subgraph, PancakeSwap via eth_getLogs).
 
-> **The pot is below the soft minimum (49 < 100).** The binding gate is 24h volume, not liquidity. The spec allows relaxing only liquidity (toward $30k/$15k), and that has been applied, so the pot is reported at its true size rather than padded. To grow it, lower the $50k volume floor or widen GMGN beyond 12×100. That's a decision for you.
+> **The pot is below the soft minimum (86 < 100).** It is reported at its true size, not padded.
 
-Rotation events so far: entered 49. Rules: entrants must beat the weakest removable incumbent by ×1.25 + 0.25 in GMGN score, minimum residence is 2.5h, and removal is immediate for honeypot/sell failure, an invalid pool, an unusable price or a liquidity collapse (< 25% of entry). Normal removal happens after 3 runs absent from GMGN, 6h without meaningful swaps or 2 liquidity failures.
+Rotation events so far: entered 86. Rules: entrants must beat the weakest removable incumbent by ×1.25 + 0.25 in GMGN score, minimum residence is 2.5h, and removal is immediate for honeypot/sell failure, an invalid pool, an unusable price or a liquidity collapse (< 25% of entry). Normal removal happens after 3 runs absent from GMGN, 6h without meaningful swaps or 2 liquidity failures.
 
-## Current verdicts (2026-12-04T20:27:22Z)
+## Current verdicts (2026-12-04T21:11:02Z)
 
-Labels: **NO_DATA** 25, **UNTRUSTED** 13, **WAIT** 13, **HOT** 2.
+Labels: **NO_DATA** 31, **UNTRUSTED** 30, **WAIT** 25, **HOT** 4.
 
 | Token | Kind | Label | Reason | H (wake) | Cont. | Exh. | Ext. | Fade | Pace | BJ | LD | Perp 1h | Funding |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|---|
-| PAXG | major | HOT | Continuation positive (0.46), no Exhaustion | — | 0.46 | 0.00 | 0.00 | — | 0.04 | — | 0.20 | FLAT | NEUTRAL |
-| BEAM | pot | HOT | Continuation positive (0.33), no Exhaustion | — | 0.33 | 0.00 | 0.00 | — | 0.00 | — | 0.25 | NO_PERP | — |
-| WETH | major | WAIT | no Wake, no Continuation: nothing to act on | — | 0.00 | 0.00 | 0.00 | — | 0.34 | — | — | FLAT | NEUTRAL |
-| WBTC | major | WAIT | no Wake, no Continuation: nothing to act on | — | 0.00 | 0.00 | 0.00 | — | 0.07 | — | — | FLAT | NEUTRAL |
-| XAUt | major | WAIT | no Wake, no Continuation: nothing to act on | — | 0.00 | 0.00 | 0.00 | — | 0.01 | — | 0.07 | NO_PERP | — |
-| QNT | pot | WAIT | no Wake, no Continuation: nothing to act on | — | 0.00 | 0.00 | 0.00 | — | 0.00 | — | 0.04 | NO_PERP | — |
-| SKY | pot | WAIT | no Wake, no Continuation: nothing to act on | — | 0.00 | 0.00 | 0.00 | — | 0.00 | 0.00 | 0.06 | UNRESOLVED | NEUTRAL |
-| ENA | pot | WAIT | no Wake, no Continuation: nothing to act on | — | 0.00 | 0.00 | 0.00 | — | 0.01 | — | 0.10 | FLAT | CROWDED_SHORT |
-| ONDO | pot | WAIT | no Wake, no Continuation: nothing to act on | — | 0.00 | 0.00 | 0.00 | — | 0.00 | — | 0.09 | UNRESOLVED | NEUTRAL |
-| SPX | pot | WAIT | no Wake, no Continuation: nothing to act on | — | 0.00 | 0.00 | 0.00 | — | 0.02 | — | 0.41 | UNRESOLVED | NEUTRAL |
-| NPC | pot | WAIT | no Wake, no Continuation: nothing to act on | — | 0.00 | 0.00 | 0.00 | — | 0.64 | 0.00 | 0.33 | NO_PERP | — |
-| SNOWMOON | pot | WAIT | no Wake, no Continuation: nothing to act on | — | 0.00 | 0.00 | 0.00 | — | 0.00 | — | 0.44 | NO_PERP | — |
-| HYPER | pot | WAIT | no Wake, no Continuation: nothing to act on | — | 0.00 | 0.00 | 0.00 | — | 0.02 | — | 0.26 | UNRESOLVED | CROWDED_SHORT |
-| ZAMA | pot | WAIT | no Wake, no Continuation: nothing to act on | — | 0.00 | 0.00 | 0.00 | — | 0.00 | — | 0.09 | NO_PERP | — |
-| PENDLE | pot | WAIT | no Wake, no Continuation: nothing to act on | — | 0.00 | 0.00 | 0.00 | — | 0.01 | — | 0.11 | UNRESOLVED | NEUTRAL |
-| UNI | pot | NO_DATA | 7 of 9 readings UNRESOLVED (wake, current_heat, continuation...) | — | — | — | — | — | 0.02 | — | 0.15 | FLAT | NEUTRAL |
-| AAVE | pot | NO_DATA | 5 of 9 readings UNRESOLVED (wake, current_heat, continuation...) | — | — | 0.00 | 0.00 | — | 0.00 | — | 0.15 | FLAT | NEUTRAL |
-| LINK | pot | NO_DATA | 7 of 9 readings UNRESOLVED (wake, current_heat, continuation...) | — | — | — | — | — | 0.00 | — | 0.12 | FLAT | CROWDED_SHORT |
-| QANX | pot | NO_DATA | 5 of 9 readings UNRESOLVED (wake, current_heat, continuation...) | — | — | 0.00 | 0.00 | — | 0.00 | — | 0.30 | NO_PERP | — |
-| RAIL | pot | NO_DATA | 7 of 9 readings UNRESOLVED (wake, current_heat, continuation...) | — | — | — | — | — | 0.00 | — | 0.55 | NO_PERP | — |
-| ETHFI | pot | NO_DATA | 5 of 9 readings UNRESOLVED (wake, current_heat, continuation...) | — | — | 0.00 | 0.00 | — | 0.00 | — | 0.10 | UNRESOLVED | NEUTRAL |
-| wTAO | pot | NO_DATA | 7 of 9 readings UNRESOLVED (wake, current_heat, continuation...) | — | — | — | — | — | 0.00 | — | 0.35 | NO_PERP | — |
-| LIT | pot | NO_DATA | 7 of 9 readings UNRESOLVED (wake, current_heat, continuation...) | — | — | — | — | — | 0.00 | — | 0.06 | UNRESOLVED | CROWDED_SHORT |
-| TRAC | pot | NO_DATA | 5 of 9 readings UNRESOLVED (wake, current_heat, continuation...) | — | — | 0.00 | 0.00 | — | 0.00 | — | 0.11 | NO_PERP | — |
-| MEME | pot | NO_DATA | 5 of 9 readings UNRESOLVED (wake, current_heat, continuation...) | — | — | 0.01 | 0.00 | — | 0.00 | — | 0.15 | UNRESOLVED | NEUTRAL |
-| SHFL | pot | NO_DATA | 7 of 9 readings UNRESOLVED (wake, current_heat, continuation...) | — | — | — | — | — | 0.00 | — | 0.46 | NO_PERP | — |
-| ICP | pot | NO_DATA | 5 of 9 readings UNRESOLVED (wake, current_heat, continuation...) | — | — | 0.00 | 0.00 | — | 0.00 | — | 0.37 | UNRESOLVED | NEUTRAL |
-| COMP | pot | NO_DATA | 7 of 9 readings UNRESOLVED (wake, current_heat, continuation...) | — | — | — | — | — | 0.05 | — | 0.21 | UNRESOLVED | NEUTRAL |
-| ZCHF | pot | NO_DATA | 7 of 9 readings UNRESOLVED (wake, current_heat, continuation...) | — | — | — | — | — | 0.01 | — | 0.69 | NO_PERP | — |
-| puppies | pot | NO_DATA | 7 of 9 readings UNRESOLVED (wake, current_heat, continuation...) | — | — | — | — | — | 0.00 | — | 0.54 | NO_PERP | — |
-| DOGE | pot | NO_DATA | 7 of 9 readings UNRESOLVED (wake, current_heat, continuation...) | — | — | — | — | — | 0.04 | — | 0.73 | UNRESOLVED | NEUTRAL |
-| REKT | pot | NO_DATA | 7 of 9 readings UNRESOLVED (wake, current_heat, continuation...) | — | — | — | — | — | 0.00 | — | 0.44 | NO_PERP | — |
-| OHM | pot | NO_DATA | 7 of 9 readings UNRESOLVED (wake, current_heat, continuation...) | — | — | — | — | — | 0.00 | — | 0.32 | NO_PERP | — |
-| Mog | pot | NO_DATA | 7 of 9 readings UNRESOLVED (wake, current_heat, continuation...) | — | — | — | — | — | 0.00 | — | 0.70 | NO_PERP | — |
-| FLOKI | pot | NO_DATA | 7 of 9 readings UNRESOLVED (wake, current_heat, continuation...) | — | — | — | — | — | 0.00 | — | 0.42 | UNRESOLVED | NEUTRAL |
-| AEVO | pot | NO_DATA | 7 of 9 readings UNRESOLVED (wake, current_heat, continuation...) | — | — | — | — | — | 0.00 | — | 0.45 | NO_PERP | — |
-| SSV | pot | NO_DATA | 7 of 9 readings UNRESOLVED (wake, current_heat, continuation...) | — | — | — | — | — | 0.00 | — | 0.28 | NO_PERP | — |
-| SUPER | pot | NO_DATA | 7 of 9 readings UNRESOLVED (wake, current_heat, continuation...) | — | — | — | — | — | 0.00 | — | 0.43 | UNRESOLVED | NEUTRAL |
-| Neiro | pot | NO_DATA | 7 of 9 readings UNRESOLVED (wake, current_heat, continuation...) | — | — | — | — | — | 0.00 | — | 0.57 | UNRESOLVED | NEUTRAL |
-| HEZ | pot | NO_DATA | 7 of 9 readings UNRESOLVED (wake, current_heat, continuation...) | — | — | — | — | — | 0.00 | — | 0.62 | NO_PERP | — |
-| PEPE | pot | UNTRUSTED | pool epoch changed 0.2h ago | — | 0.00 | 0.00 | 0.00 | — | 0.07 | 0.00 | 0.22 | FLAT | NEUTRAL |
-| NEAR | pot | UNTRUSTED | security UNRESOLVED (honeypot / sell tax not reported) | — | 0.00 | 0.00 | 0.00 | — | 0.01 | 0.00 | 0.27 | FLAT | NEUTRAL |
-| WPEARL | pot | UNTRUSTED | security UNRESOLVED (honeypot / sell tax not reported) | — | 0.00 | 0.00 | 0.00 | — | 0.01 | 0.00 | 0.34 | NO_PERP | — |
-| STRK | pot | UNTRUSTED | liquidity $49,300 < $100k | — | — | 0.00 | 0.00 | — | 0.00 | — | 0.06 | UNRESOLVED | CROWDED_SHORT |
-| RLB | pot | UNTRUSTED | security UNRESOLVED (honeypot / sell tax not reported) | — | — | — | — | — | 0.23 | — | 0.20 | NO_PERP | — |
-| APE | pot | UNTRUSTED | liquidity $44,407 < $100k | — | — | — | — | — | 0.00 | — | 0.18 | UNRESOLVED | NEUTRAL |
-| ADI | pot | UNTRUSTED | security UNRESOLVED (honeypot / sell tax not reported) | — | — | — | — | — | 0.00 | — | 0.13 | NO_PERP | — |
-| SPCXon | pot | UNTRUSTED | security UNRESOLVED (honeypot / sell tax not reported) | — | — | — | — | — | 0.00 | — | 0.51 | NO_PERP | — |
-| RNDR | pot | UNTRUSTED | security UNRESOLVED (honeypot / sell tax not reported) | — | — | — | — | — | 0.00 | — | 0.08 | NO_PERP | — |
-| FIDD | pot | UNTRUSTED | security UNRESOLVED (honeypot / sell tax not reported) | — | — | — | — | — | 0.00 | — | 0.62 | NO_PERP | — |
-| FET | pot | UNTRUSTED | liquidity $72,473 < $100k | — | — | — | — | — | 0.00 | — | 0.05 | UNRESOLVED | NEUTRAL |
-| NAORIS | pot | UNTRUSTED | security UNRESOLVED (honeypot / sell tax not reported) | — | — | — | — | — | 0.00 | — | 0.12 | NO_PERP | — |
-| TEL | pot | UNTRUSTED | liquidity $77,903 < $100k | — | — | — | — | — | 0.00 | — | 0.06 | NO_PERP | — |
+| ONDO | pot | HOT | Continuation positive (0.53), no Exhaustion | 0.07 | 0.53 | 0.00 | 0.00 | — | 0.01 | — | 0.08 | UNRESOLVED | NEUTRAL |
+| Mog | pot | HOT | Continuation positive (0.46), no Exhaustion | 0.05 | 0.46 | 0.00 | 0.00 | — | 0.05 | — | 0.57 | NO_PERP | — |
+| ASTEROID | pot | HOT | Continuation positive (0.48), no Exhaustion | — | 0.48 | 0.01 | 0.02 | — | 0.11 | — | 0.33 | NO_PERP | — |
+| ELON | pot | HOT | Continuation positive (0.48), no Exhaustion | — | 0.48 | 0.00 | 0.00 | — | 0.00 | — | 0.56 | NO_PERP | — |
+| WETH | major | WAIT | no Wake, no Continuation: nothing to act on | 0.00 | 0.00 | 0.00 | 0.00 | — | 0.00 | — | — | FLAT | NEUTRAL |
+| WBTC | major | WAIT | no Wake, no Continuation: nothing to act on | 0.02 | 0.00 | 0.00 | 0.00 | — | 0.00 | — | — | FLAT | NEUTRAL |
+| PAXG | major | WAIT | no Wake, no Continuation: nothing to act on | 0.01 | 0.07 | 0.00 | 0.00 | — | 0.00 | 0.01 | 0.22 | FLAT | CROWDED_SHORT |
+| XAUt | major | WAIT | no Wake, no Continuation: nothing to act on | 0.00 | 0.00 | 0.00 | 0.00 | — | 0.00 | 0.01 | 0.09 | NO_PERP | — |
+| UNI | pot | WAIT | no Wake, no Continuation: nothing to act on | 0.06 | 0.21 | 0.00 | 0.00 | — | 0.01 | — | 0.15 | FLAT | CROWDED_SHORT |
+| AAVE | pot | WAIT | no Wake, no Continuation: nothing to act on | 0.07 | 0.00 | 0.00 | 0.00 | — | 0.00 | — | 0.13 | FLAT | NEUTRAL |
+| LINK | pot | WAIT | no Wake, no Continuation: nothing to act on | 0.02 | 0.00 | 0.00 | 0.00 | — | 0.06 | — | 0.11 | FLAT | CROWDED_SHORT |
+| QNT | pot | WAIT | no Wake, no Continuation: nothing to act on | 0.05 | — | 0.00 | 0.00 | — | 0.00 | — | 0.05 | NO_PERP | — |
+| SKY | pot | WAIT | no Wake, no Continuation: nothing to act on | 0.19 | 0.00 | 0.00 | 0.00 | — | 0.00 | — | 0.06 | UNRESOLVED | NEUTRAL |
+| ENA | pot | WAIT | no Wake, no Continuation: nothing to act on | 0.10 | 0.00 | 0.00 | 0.00 | — | 0.00 | 0.01 | 0.09 | FLAT | CROWDED_SHORT |
+| SPX | pot | WAIT | no Wake, no Continuation: nothing to act on | 0.04 | 0.00 | 0.00 | 0.00 | — | 0.01 | 0.00 | 0.40 | UNRESOLVED | NEUTRAL |
+| BEAM | pot | WAIT | no Wake, no Continuation: nothing to act on | 0.00 | — | 0.00 | 0.00 | — | 0.00 | — | 0.33 | NO_PERP | — |
+| NPC | pot | WAIT | no Wake, no Continuation: nothing to act on | 0.03 | 0.00 | 0.00 | 0.00 | — | 0.00 | 0.00 | 0.41 | NO_PERP | — |
+| QANX | pot | WAIT | no Wake, no Continuation: nothing to act on | 0.00 | 0.00 | 0.00 | 0.00 | — | 0.12 | — | 0.14 | NO_PERP | — |
+| SNOWMOON | pot | WAIT | no Wake, no Continuation: nothing to act on | 0.02 | 0.30 | 0.00 | 0.00 | — | 0.01 | 0.00 | 0.54 | NO_PERP | — |
+| ETHFI | pot | WAIT | no Wake, no Continuation: nothing to act on | 0.00 | — | 0.00 | 0.00 | — | 0.00 | — | 0.08 | UNRESOLVED | CROWDED_SHORT |
+| HYPER | pot | WAIT | no Wake, no Continuation: nothing to act on | 0.03 | — | 0.00 | 0.00 | — | 0.00 | — | 0.37 | UNRESOLVED | NEUTRAL |
+| ZAMA | pot | WAIT | no Wake, no Continuation: nothing to act on | 0.04 | 0.00 | 0.00 | 0.00 | — | 0.00 | — | 0.09 | NO_PERP | — |
+| TRAC | pot | WAIT | no Wake, no Continuation: nothing to act on | 0.00 | — | 0.00 | 0.00 | — | 0.00 | — | 0.24 | NO_PERP | — |
+| MEME | pot | WAIT | no Wake, no Continuation: nothing to act on | 0.00 | — | 0.00 | 0.01 | — | 0.00 | — | 0.27 | UNRESOLVED | NEUTRAL |
+| ICP | pot | WAIT | no Wake, no Continuation: nothing to act on | 0.00 | 0.00 | 0.00 | 0.00 | — | 0.14 | — | 0.32 | UNRESOLVED | NEUTRAL |
+| PENDLE | pot | WAIT | no Wake, no Continuation: nothing to act on | 0.02 | — | 0.00 | 0.00 | — | 0.00 | — | 0.12 | UNRESOLVED | NEUTRAL |
+| OHM | pot | WAIT | no Wake, no Continuation: nothing to act on | 0.00 | — | 0.00 | 0.00 | — | 0.00 | — | 0.37 | NO_PERP | — |
+| M87 | pot | WAIT | no Wake, no Continuation: nothing to act on | — | — | 0.00 | 0.00 | — | 0.00 | — | 0.62 | NO_PERP | — |
+| Metis | pot | WAIT | no Wake, no Continuation: nothing to act on | — | 0.00 | 0.00 | 0.00 | — | 0.00 | — | 0.36 | NO_PERP | — |
+| RAIL | pot | NO_DATA | 5 of 9 readings UNRESOLVED (continuation, short_term_fade, extension...) | 0.01 | — | — | — | — | 0.00 | — | 0.55 | NO_PERP | — |
+| wTAO | pot | NO_DATA | 5 of 9 readings UNRESOLVED (continuation, short_term_fade, extension...) | 0.01 | — | — | — | — | 0.00 | — | 0.51 | NO_PERP | — |
+| LIT | pot | NO_DATA | 5 of 9 readings UNRESOLVED (continuation, short_term_fade, extension...) | 0.04 | — | — | — | — | 0.00 | — | 0.04 | UNRESOLVED | CROWDED_SHORT |
+| SHFL | pot | NO_DATA | 5 of 9 readings UNRESOLVED (continuation, short_term_fade, extension...) | 0.00 | — | — | — | — | 0.00 | — | 0.46 | NO_PERP | — |
+| COMP | pot | NO_DATA | 5 of 9 readings UNRESOLVED (continuation, short_term_fade, extension...) | 0.00 | — | — | — | — | 0.00 | — | 0.36 | UNRESOLVED | NEUTRAL |
+| ZCHF | pot | NO_DATA | 5 of 9 readings UNRESOLVED (continuation, short_term_fade, extension...) | 0.00 | — | — | — | — | 0.00 | — | 0.49 | NO_PERP | — |
+| puppies | pot | NO_DATA | 5 of 9 readings UNRESOLVED (continuation, short_term_fade, extension...) | 0.00 | — | — | — | — | 0.00 | — | 0.70 | NO_PERP | — |
+| DOGE | pot | NO_DATA | 5 of 9 readings UNRESOLVED (continuation, short_term_fade, extension...) | 0.00 | — | — | — | — | 0.00 | — | 0.96 | UNRESOLVED | NEUTRAL |
+| REKT | pot | NO_DATA | 5 of 9 readings UNRESOLVED (continuation, short_term_fade, extension...) | 0.00 | — | — | — | — | 0.00 | — | 0.41 | NO_PERP | — |
+| FLOKI | pot | NO_DATA | 5 of 9 readings UNRESOLVED (continuation, short_term_fade, extension...) | 0.02 | — | — | — | — | 0.00 | — | 0.49 | UNRESOLVED | NEUTRAL |
+| AEVO | pot | NO_DATA | 5 of 9 readings UNRESOLVED (continuation, short_term_fade, extension...) | 0.02 | — | — | — | — | 0.00 | — | 0.32 | NO_PERP | — |
+| SSV | pot | NO_DATA | 5 of 9 readings UNRESOLVED (continuation, short_term_fade, extension...) | 0.08 | — | — | — | — | 0.00 | — | 0.23 | NO_PERP | — |
+| SUPER | pot | NO_DATA | 5 of 9 readings UNRESOLVED (continuation, short_term_fade, extension...) | 0.03 | — | — | — | — | 0.00 | — | 0.41 | UNRESOLVED | CROWDED_SHORT |
+| Neiro | pot | NO_DATA | 5 of 9 readings UNRESOLVED (continuation, short_term_fade, extension...) | 0.04 | — | — | — | — | 0.00 | — | 0.59 | UNRESOLVED | NEUTRAL |
+| HEZ | pot | NO_DATA | 5 of 9 readings UNRESOLVED (continuation, short_term_fade, extension...) | 0.00 | — | — | — | — | 0.00 | — | 0.64 | NO_PERP | — |
+| CRV | pot | NO_DATA | 7 of 9 readings UNRESOLVED (wake, current_heat, continuation...) | — | — | — | — | — | 0.00 | — | 0.12 | UNRESOLVED | UNRESOLVED |
+| SHIB | pot | NO_DATA | 7 of 9 readings UNRESOLVED (wake, current_heat, continuation...) | — | — | — | — | — | 0.00 | — | 0.08 | UNRESOLVED | UNRESOLVED |
+| DEXE | pot | NO_DATA | 7 of 9 readings UNRESOLVED (wake, current_heat, continuation...) | — | — | — | — | — | 0.00 | — | 0.13 | NO_PERP | — |
+| ZRX | pot | NO_DATA | 7 of 9 readings UNRESOLVED (wake, current_heat, continuation...) | — | — | — | — | — | 0.00 | — | 0.14 | NO_PERP | — |
+| TOKEN | pot | NO_DATA | 7 of 9 readings UNRESOLVED (wake, current_heat, continuation...) | — | — | — | — | — | 0.21 | — | 0.26 | NO_PERP | — |
+| APEX | pot | NO_DATA | 7 of 9 readings UNRESOLVED (wake, current_heat, continuation...) | — | — | — | — | — | 0.04 | — | 0.12 | UNRESOLVED | UNRESOLVED |
+| Yee | pot | NO_DATA | 7 of 9 readings UNRESOLVED (wake, current_heat, continuation...) | — | — | — | — | — | 0.00 | — | 0.33 | NO_PERP | — |
+| HEX | pot | NO_DATA | 7 of 9 readings UNRESOLVED (wake, current_heat, continuation...) | — | — | — | — | — | 0.00 | — | 0.23 | NO_PERP | — |
+| wojak | pot | NO_DATA | 7 of 9 readings UNRESOLVED (wake, current_heat, continuation...) | — | — | — | — | — | 0.00 | — | 0.25 | NO_PERP | — |
+| ENS | pot | NO_DATA | 7 of 9 readings UNRESOLVED (wake, current_heat, continuation...) | — | — | — | — | — | 0.00 | — | 0.20 | UNRESOLVED | UNRESOLVED |
+| AIOZ | pot | NO_DATA | 7 of 9 readings UNRESOLVED (wake, current_heat, continuation...) | — | — | — | — | — | 0.00 | — | 0.48 | NO_PERP | — |
+| DEXT | pot | NO_DATA | 7 of 9 readings UNRESOLVED (wake, current_heat, continuation...) | — | — | — | — | — | 0.00 | — | 0.48 | NO_PERP | — |
+| ANYONE | pot | NO_DATA | 7 of 9 readings UNRESOLVED (wake, current_heat, continuation...) | — | — | — | — | — | 0.00 | — | 0.46 | NO_PERP | — |
+| MASK | pot | NO_DATA | 5 of 9 readings UNRESOLVED (wake, current_heat, continuation...) | — | — | 0.00 | 0.00 | — | 0.00 | — | 0.41 | NO_PERP | — |
+| TRIA | pot | NO_DATA | 7 of 9 readings UNRESOLVED (wake, current_heat, continuation...) | — | — | — | — | — | 0.00 | — | 0.30 | NO_PERP | — |
+| XCN | pot | NO_DATA | 7 of 9 readings UNRESOLVED (wake, current_heat, continuation...) | — | — | — | — | — | 0.00 | — | 0.18 | NO_PERP | — |
+| PEPE | pot | UNTRUSTED | pool epoch changed 0.9h ago | 0.05 | 0.01 | 0.00 | 0.00 | — | 0.00 | — | 0.35 | FLAT | NEUTRAL |
+| NEAR | pot | UNTRUSTED | security UNRESOLVED (honeypot / sell tax not reported) | 0.04 | 0.07 | 0.00 | 0.00 | — | 0.02 | 0.00 | 0.25 | FLAT | NEUTRAL |
+| WPEARL | pot | UNTRUSTED | security UNRESOLVED (honeypot / sell tax not reported) | 0.15 | 0.00 | 0.00 | 0.01 | — | 0.00 | 0.00 | 0.47 | NO_PERP | — |
+| STRK | pot | UNTRUSTED | liquidity $49,790 < $100k | 0.04 | — | — | — | — | 0.00 | — | 0.06 | UNRESOLVED | CROWDED_SHORT |
+| RLB | pot | UNTRUSTED | security UNRESOLVED (honeypot / sell tax not reported) | 0.00 | — | 0.00 | 0.00 | — | 0.00 | — | 0.45 | NO_PERP | — |
+| APE | pot | UNTRUSTED | liquidity $44,181 < $100k | 0.01 | — | — | — | — | 0.00 | — | 0.18 | UNRESOLVED | NEUTRAL |
+| ADI | pot | UNTRUSTED | security UNRESOLVED (honeypot / sell tax not reported) | 0.00 | — | — | — | — | 0.00 | — | 0.13 | NO_PERP | — |
+| SPCXon | pot | UNTRUSTED | security UNRESOLVED (honeypot / sell tax not reported) | 0.01 | 0.00 | 0.00 | 0.00 | — | 0.00 | — | 0.53 | NO_PERP | — |
+| RNDR | pot | UNTRUSTED | security UNRESOLVED (honeypot / sell tax not reported) | 0.03 | — | — | — | — | 0.00 | — | 0.12 | NO_PERP | — |
+| FIDD | pot | UNTRUSTED | security UNRESOLVED (honeypot / sell tax not reported) | 0.00 | — | — | — | — | 0.00 | — | 0.28 | NO_PERP | — |
+| FET | pot | UNTRUSTED | liquidity $73,061 < $100k | 0.07 | 0.17 | 0.00 | 0.00 | — | 0.00 | — | 0.04 | UNRESOLVED | NEUTRAL |
+| NAORIS | pot | UNTRUSTED | security UNRESOLVED (honeypot / sell tax not reported) | 0.00 | — | — | — | — | 0.00 | — | 0.15 | NO_PERP | — |
+| TEL | pot | UNTRUSTED | liquidity $76,936 < $100k | 0.01 | — | — | — | — | 0.00 | — | 0.09 | NO_PERP | — |
+| KURO | pot | UNTRUSTED | liquidity $27,495 < $100k | — | 0.10 | 0.00 | 0.02 | — | 0.05 | — | 0.33 | NO_PERP | — |
+| ZRO | pot | UNTRUSTED | liquidity $49,661 < $100k | — | 0.00 | 0.00 | 0.00 | — | 0.02 | — | 0.04 | UNRESOLVED | UNRESOLVED |
+| MORPHO | pot | UNTRUSTED | liquidity $75,508 < $100k | — | — | — | — | — | 0.00 | — | 0.04 | UNRESOLVED | UNRESOLVED |
+| INJ | pot | UNTRUSTED | liquidity $48,592 < $100k | — | — | — | — | — | 0.00 | — | 0.08 | UNRESOLVED | UNRESOLVED |
+| CHIP | pot | UNTRUSTED | liquidity $71,282 < $100k | — | — | — | — | — | 0.00 | — | 0.75 | UNRESOLVED | UNRESOLVED |
+| EDU | pot | UNTRUSTED | liquidity $74,163 < $100k | — | — | — | — | — | 0.00 | — | 0.82 | NO_PERP | — |
+| COW | pot | UNTRUSTED | security UNRESOLVED (honeypot / sell tax not reported) | — | — | — | — | — | 0.00 | — | 0.16 | NO_PERP | — |
+| API3 | pot | UNTRUSTED | liquidity $74,176 < $100k | — | — | — | — | — | 0.00 | — | 0.16 | NO_PERP | — |
+| AMP | pot | UNTRUSTED | liquidity $37,617 < $100k | — | — | — | — | — | 0.00 | — | 0.10 | NO_PERP | — |
+| SUSHI | pot | UNTRUSTED | liquidity $79,673 < $100k | — | — | — | — | — | 0.00 | — | 0.16 | UNRESOLVED | UNRESOLVED |
+| FORT | pot | UNTRUSTED | security UNRESOLVED (honeypot / sell tax not reported) | — | — | — | — | — | 0.00 | — | 0.18 | NO_PERP | — |
+| AMPL | pot | UNTRUSTED | security UNRESOLVED (honeypot / sell tax not reported) | — | — | — | — | — | 0.00 | — | 0.77 | NO_PERP | — |
+| XYO | pot | UNTRUSTED | liquidity $19,680 < $100k | — | — | — | — | — | 0.00 | — | 0.16 | NO_PERP | — |
+| AXGT | pot | UNTRUSTED | liquidity $56,594 < $100k | — | — | — | — | — | 0.00 | — | 0.48 | NO_PERP | — |
+| zc | pot | UNTRUSTED | liquidity $59,062 < $100k | — | — | — | — | — | 0.00 | — | 0.77 | NO_PERP | — |
+| DODO | pot | UNTRUSTED | liquidity $92,845 < $100k | — | — | — | — | — | 0.00 | — | 0.20 | NO_PERP | — |
+| AI | pot | UNTRUSTED | security UNRESOLVED (honeypot / sell tax not reported) | — | — | — | — | — | 0.00 | — | 0.48 | NO_PERP | — |
 
 Action: HOT and COOLING tokens would carry a read-only Uniswap API quote ($1,000 USDC → token). **There's no `UNISWAP_API_KEY` in the Keychain or in the HQ env files**, so every action is `null` with `action_status: "quote unavailable: no API key"`.
 
@@ -95,39 +131,39 @@ Action: HOT and COOLING tokens would carry a read-only Uniswap API quote ($1,000
 
 | Reading | Why | Tokens |
 |---|---|---|
-| wake | 3 observations in 40m (need >= 5) | 53 |
-| current_heat | 3 observations in 40m (need >= 5) | 53 |
-| continuation | only 9/40 bins have trades (price) | 8 |
-| short_term_fade | only 9/40 bins have trades (price) | 8 |
-| extension | only 9/40 bins have trades (price) | 8 |
-| exhaustion | only 9/40 bins have trades (price) | 8 |
-| continuation | only 6/40 bins have trades (price) | 5 |
-| short_term_fade | only 6/40 bins have trades (price) | 5 |
-| extension | only 6/40 bins have trades (price) | 5 |
-| exhaustion | only 6/40 bins have trades (price) | 5 |
-| continuation | only 8/40 bins have trades (price) | 5 |
-| short_term_fade | only 8/40 bins have trades (price) | 5 |
-| extension | only 8/40 bins have trades (price) | 5 |
-| exhaustion | only 8/40 bins have trades (price) | 5 |
-| continuation | 3 priced bins in last 24m (need >= 4) | 4 |
-| continuation | only 10/40 bins have trades (price) | 3 |
-| short_term_fade | only 10/40 bins have trades (price) | 3 |
-| extension | only 10/40 bins have trades (price) | 3 |
-| exhaustion | only 10/40 bins have trades (price) | 3 |
-| buy_juice | 27 canonical trades (need > 60 for two blocks) | 3 |
-| buy_juice | 55 canonical trades (need > 60 for two blocks) | 3 |
-| buy_juice | 13 canonical trades (need > 60 for two blocks) | 3 |
-| buy_juice | 10 canonical trades (need > 60 for two blocks) | 3 |
-| buy_juice | 44 canonical trades (need > 60 for two blocks) | 2 |
-| short_term_fade | priced bins prior=1/8 current=3/4 | 2 |
+| wake | 2 observations in 40m (need >= 5) | 37 |
+| current_heat | 2 observations in 40m (need >= 5) | 37 |
+| continuation | only 7/40 bins have trades (price) | 10 |
+| short_term_fade | only 7/40 bins have trades (price) | 10 |
+| extension | only 7/40 bins have trades (price) | 10 |
+| exhaustion | only 7/40 bins have trades (price) | 10 |
+| continuation | only 6/40 bins have trades (price) | 6 |
+| short_term_fade | only 6/40 bins have trades (price) | 6 |
+| extension | only 6/40 bins have trades (price) | 6 |
+| exhaustion | only 6/40 bins have trades (price) | 6 |
+| continuation | only 8/40 bins have trades (price) | 6 |
+| short_term_fade | only 8/40 bins have trades (price) | 6 |
+| extension | only 8/40 bins have trades (price) | 6 |
+| exhaustion | only 8/40 bins have trades (price) | 6 |
+| continuation | 3 priced bins in last 24m (need >= 4) | 5 |
+| continuation | only 11/40 bins have trades (price) | 5 |
+| short_term_fade | only 11/40 bins have trades (price) | 5 |
+| extension | only 11/40 bins have trades (price) | 5 |
+| exhaustion | only 11/40 bins have trades (price) | 5 |
+| continuation | only 3/40 bins have trades (price) | 5 |
+| short_term_fade | only 3/40 bins have trades (price) | 5 |
+| extension | only 3/40 bins have trades (price) | 5 |
+| exhaustion | only 3/40 bins have trades (price) | 5 |
+| continuation | only 1/40 bins have trades (price) | 5 |
+| short_term_fade | only 1/40 bins have trades (price) | 5 |
 
 UNRESOLVED is never treated as positive or trusted. The 2-minute price observations (`price_obs`) started with this deployment, so Wake and Current Heat need 40 minutes of them before they can resolve. The 120m trade packet is backfilled 2h from on-chain logs when an epoch opens.
 
 ## Leaderboards
 
-**Hot now (HOT, ranked by H):** BEAM (—), PAXG (—)
+**Hot now (HOT, ranked by H):** ONDO (0.07), Mog (0.05), ASTEROID (—), ELON (—)
 
-**Worth buying (HOT/COOLING, no derivatives caution, by Continuation):** PAXG (0.46), BEAM (0.33)
+**Worth buying (HOT/COOLING, no derivatives caution, by Continuation):** ONDO (0.53), ELON (0.48), ASTEROID (0.48), Mog (0.46)
 
 **Best this year**
 
@@ -149,21 +185,21 @@ UNRESOLVED is never treated as positive or trusted. The 2-minute price observati
 
 ## Track record
 
-`verdict_history` has 69 label changes, each with the price at the call and the full readings. The scorer fills the price 1h, 6h and 24h later from `price_obs`. Hits: a HOT or HOT_STRETCHED call is a hit if the price rose, a COOLING or COOLED call is a hit if it fell.
+`verdict_history` has 177 label changes, each with the price at the call and the full readings. The scorer fills the price 1h, 6h and 24h later from `price_obs`. Hits: a HOT or HOT_STRETCHED call is a hit if the price rose, a COOLING or COOLED call is a hit if it fell.
 
 | Label | Calls | 1h scored / hit rate | 6h | 24h |
 |---|---|---|---|---|
-| HOT | 2 | 0 / — | 0 / — | 0 / — |
+| HOT | 15 | 0 / — | 0 / — | 0 / — |
 | HOT_STRETCHED | 0 | 0 / — | 0 / — | 0 / — |
 | COOLING | 0 | 0 / — | 0 / — | 0 / — |
-| COOLED | 0 | 0 / — | 0 / — | 0 / — |
+| COOLED | 4 | 0 / — | 0 / — | 0 / — |
 
 This is a stub until calls age past 1h, 6h and 24h.
 
 ## Ingestion, gaps and errors
 
-- 3,888 swaps and 113 LP events in total. 53 open epochs, and 159 price observations.
-- Swap source mix (last 2h): graph:v2 33, graph:v3 1,714, rpc:publicnode 60, rpc:tenderly 1,070
+- 5,396 swaps and 152 LP events in total. 90 open epochs, and 1,240 price observations.
+- Swap source mix (last 2h): graph:v2 20, graph:v3 1,002, rpc:publicnode 963, rpc:tenderly 1,341
 - Gaps: 0 recorded, 0 open.
 - Errors logged: 0. Most recent:
 

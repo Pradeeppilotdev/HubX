@@ -74,14 +74,13 @@ if run:
     w("|---|---|")
     for k, n in cnt.most_common():
         w(f"| {k} | {n} |")
-    w("\nGates: Normal requires authoritative liquidity ≥ $50k, 24h swaps ≥ 40, 24h volume ≥ $50k, a usable price and an approved pool. "
-      "Fresh requires age ≥ 45m, liquidity ≥ $25k, ≥ 20 swaps, volume ≥ $15k and no hard security failure. Liquidity is the "
-      "authoritative pool's on-chain reserves. Swaps and volume are summed over the token's measured approved pools.\n")
+    w("\nGates (original Petty Larceny Picker): Normal requires authoritative liquidity ≥ $5k, ≥ 100 transactions in 24h, "
+      "a usable price and a valid approved authoritative pool. Fresh requires pool age > 20 min, ≥ 50 transactions and liquidity ≥ $3k. "
+      "No volume floor in either lane. GoPlus security and factory pool-authority checks apply to both. Liquidity is the "
+      "authoritative pool's on-chain reserves. Transactions are 24h Swap events summed over the token's measured approved pools "
+      "(Uniswap counted exactly up to 200 per pool via the subgraph, PancakeSwap via eth_getLogs).\n")
     if n_pot < 100:
-        w(f"> **The pot is below the soft minimum ({n_pot} < 100).** The binding gate is 24h volume, not liquidity. "
-          "The spec allows relaxing only liquidity (toward $30k/$15k), and that has been applied, so the pot is reported "
-          "at its true size rather than padded. To grow it, lower the $50k volume floor or widen GMGN beyond 12×100. "
-          "That's a decision for you.\n")
+        w(f"> **The pot is below the soft minimum ({n_pot} < 100).** It is reported at its true size, not padded.\n")
     ev = q("SELECT event, count(*) FROM pot_events GROUP BY 1")
     w("Rotation events so far: " + (", ".join(f"{r[0]} {r[1]}" for r in ev) or "none") + ". "
       "Rules: entrants must beat the weakest removable incumbent by ×1.25 + 0.25 in GMGN score, minimum residence is 2.5h, "

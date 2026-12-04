@@ -12,9 +12,9 @@ log = logging.getLogger("pot")
 # ---------------- configuration (spec defaults; all tunable) ----------------
 CFG = dict(
     target=150, soft_min=100, hard_max=200,
-    normal_liq=50_000, normal_swaps=40, normal_vol=50_000,
-    fresh_age_min=45, fresh_liq=25_000, fresh_swaps=20, fresh_vol=15_000, fresh_window_h=24,
-    relaxed_normal_liq=30_000, relaxed_fresh_liq=15_000,
+    # original Petty Larceny Picker gates (no volume floor in either lane)
+    normal_liq=5_000, normal_txns=100,
+    fresh_age_min=20, fresh_liq=3_000, fresh_txns=50, fresh_window_h=24,
     residence_h=2.5, absent_runs_out=3, quiet_hours_out=6, liq_fail_runs_out=2,
     collapse_frac=0.25,            # liquidity below 25% of entry liquidity = collapse (immediate removal)
     entry_margin=1.25, entry_add=0.25,   # hysteresis: entrant score must beat weakest x1.25 + 0.25
@@ -243,35 +243,28 @@ def pick_authoritative(pools, current_pool=None):
     return best, usable
 
 
-def gate(p, sec, lane, relaxed=False):
-    """Return list of failure reasons ([] = pass). Missing evidence fails as UNRESOLVED, never passes."""
+def gate(p, sec, lane):
+    """Return list of failure reasons ([] = pass). Missing evidence fails as UNRESOLVED, never passes.
+    Transactions = Swap events in the last 24h, summed across the token's measured approved pools."""
     f = []
     if p is None:
         return ["no approved authoritative pool"]
     if not p.get("price_usd"):
         f.append("unusable price (UNRESOLVED)")
-    liq, sw, vol = p.get("liq_usd"), p.get("swaps24"), p.get("vol24_usd")
+    liq, tx = p.get("liq_usd"), p.get("swaps24")
     if lane == "fresh":
-        floor = CFG["relaxed_fresh_liq"] if relaxed else CFG["fresh_liq"]
+        floor, need = CFG["fresh_liq"], CFG["fresh_txns"]
         age = (time.time() - p["created_ts"]) / 60 if p.get("created_ts") else None
         if age is None:
             f.append("pool age UNRESOLVED")
-        elif age < CFG["fresh_age_min"]:
-            f.append(f"age {age:.0f}m<45m")
-        if liq is None or liq < floor:
-            f.append(f"liq<{floor / 1e3:.0f}k")
-        if sw is None or sw < CFG["fresh_swaps"]:
-            f.append("swaps<20" if sw is not None else "swaps UNRESOLVED")
-        if vol is None or vol < CFG["fresh_vol"]:
-            f.append("vol<15k" if vol is not None else "volume UNRESOLVED")
+        elif age <= CFG["fresh_age_min"]:
+            f.append(f"age {age:.0f}m<=20m")
     else:
-        floor = CFG["relaxed_normal_liq"] if relaxed else CFG["normal_liq"]
-        if liq is None or liq < floor:
-            f.append(f"liq<{floor / 1e3:.0f}k" if liq is not None else "liquidity UNRESOLVED")
-        if sw is None or sw < CFG["normal_swaps"]:
-            f.append("swaps24<40" if sw is not None else "swaps UNRESOLVED")
-        if vol is None or vol < CFG["normal_vol"]:
-            f.append("vol24<50k" if vol is not None else "volume UNRESOLVED")
+        floor, need = CFG["normal_liq"], CFG["normal_txns"]
+    if liq is None or liq < floor:
+        f.append(f"liq<{floor / 1e3:.0f}k" if liq is not None else "liquidity UNRESOLVED")
+    if tx is None or tx < need:
+        f.append(f"txns24<{need}" if tx is not None else "txns UNRESOLVED")
     if sec and sec["status"] == "FAIL":
         f.append("security FAIL: " + (sec["fail_reasons"] or ""))
     return f
@@ -360,7 +353,8 @@ def run(conn):
             # liquidity = authoritative pool only; 24h swaps/volume = summed over the token's measured approved pools
             measured = [p for p in pools_by_token.get(t, []) if p.get("swaps24") is not None]
             best = dict(best, pool_swaps24=best.get("swaps24"), pool_vol24_usd=best.get("vol24_usd"),
-                        swaps24=sum(p["swaps24"] for p in measured), vol24_usd=sum(p.get("vol24_usd") or 0 for p in measured))
+                        swaps24=sum(p["swaps24"] for p in measured) if measured else None,     # nothing measured -> UNRESOLVED
+                        vol24_usd=sum(p.get("vol24_usd") or 0 for p in measured) if measured else None)
         lane = "normal"
         if best and best["pool"] in fresh_pools:
             fp = fresh_pools[best["pool"]]
@@ -386,19 +380,11 @@ def run(conn):
         r = results[t]
         r["fails"] = gate(r["pool"], sec.get(t), r["lane"]) + [f for f in r["fails"] if f == "not in current GMGN set"]
 
-    # soft minimum: relax liquidity floors (never security / pool authority) if eligible pot < 100
-    passers = [r for r in results.values() if not r["fails"]]
-    if len(passers) < CFG["soft_min"]:
-        for r in results.values():
-            if r["fails"] and all(f.startswith("liq<") for f in r["fails"]):
-                rf = gate(r["pool"], sec.get(r["token"]), r["lane"], relaxed=True)
-                if not rf:
-                    r["fails"], r["relaxed"] = [], True
     conn.execute("BEGIN")
     for r in results.values():
         p = r["pool"]
         conn.execute("INSERT OR REPLACE INTO picker_results VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
-                     (run_id, r["token"], sym.get(r["token"]), r["lane"] + ("(relaxed)" if r.get("relaxed") else ""),
+                     (run_id, r["token"], sym.get(r["token"]), r["lane"],
                       int(not r["fails"]), "; ".join(r["fails"]), r["score"], p["pool"] if p else None,
                       p["venue"] if p else None, p.get("liq_usd") if p else None, p.get("swaps24") if p else None,
                       p.get("vol24_usd") if p else None, (sec.get(r["token"]) or {}).get("status", "UNRESOLVED"),
