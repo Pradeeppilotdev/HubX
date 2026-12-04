@@ -246,12 +246,12 @@ function rank(route) {
   return [order[route.label], -(route.readings?.windows?.d30?.netVsHoldAprPct ?? -Infinity), route.id];
 }
 function fmt(x, suffix = '') { return typeof x === 'number' ? `${x.toFixed(2)}${suffix}` : '—'; }
-function report(routes, input, live, stader, risks, native) {
+function report(routes, input, live, stader, risks, native, hasInputRewards) {
   const top = routes.find(r => r.label === 'TOP_PICK');
   const headline = top ? `TOP_PICK — ${top.asset}: ${top.reason}` : routes.some(r => r.label === 'STAY_PUT') ? 'STAY_PUT — Nothing beats native staking right now.' : 'WAIT — No route qualifies yet; some market evidence remains unresolved.';
   const lines = ['# HubX DeFi routes', '', `Generated: ${ts}`, `Input: ${path.basename(input)}`, '', `## Overall verdict`, '', headline, '',
     '## Ranked routes', '', '| Rank | Route | Strategy | Verdict | Pool liquidity | 30d net APR vs hold | 60d net APR vs hold | V2 managed net proxy APR, 30d | 24h LP flow at backfill end | Reason |', '| ---: | --- | --- | --- | ---: | ---: | ---: | ---: | ---: | --- |'];
-  routes.forEach((r, i) => lines.push(`| ${i + 1} | ${r.asset} | ${r.readings?.strategy?.selected ?? '—'} | ${r.label} | ${typeof r.readings?.currentLiquidity?.liquidityUsd === 'number' ? `$${r.readings.currentLiquidity.liquidityUsd.toLocaleString('en-US', { maximumFractionDigits: 0 })}` : '—'} | ${fmt(r.readings?.windows?.d30?.netVsHoldAprPct, '%')} | ${fmt(r.readings?.windows?.d60?.netVsHoldAprPct, '%')} | ${fmt(r.readings?.windows?.d30?.managedRange?.netWithRewardAndFullRangeIlProxyAprPct, '%')} | ${fmt(r.readings?.liquidityFlow?.h24?.pctOfCurrentTvl, '%')} | ${r.reason} |`));
+  routes.forEach((r, i) => lines.push(`| ${i + 1} | ${r.asset}${r.readings?.version ? ` (${r.readings.version.toUpperCase()})` : ''} | ${r.readings?.strategy?.selected ?? '—'} | ${r.label} | ${typeof r.readings?.currentLiquidity?.liquidityUsd === 'number' ? `$${r.readings.currentLiquidity.liquidityUsd.toLocaleString('en-US', { maximumFractionDigits: 0 })}` : '—'} | ${fmt(r.readings?.windows?.d30?.netVsHoldAprPct, '%')} | ${fmt(r.readings?.windows?.d60?.netVsHoldAprPct, '%')} | ${fmt(r.readings?.windows?.d30?.managedRange?.netWithRewardAndFullRangeIlProxyAprPct, '%')} | ${fmt(r.readings?.liquidityFlow?.h24?.pctOfCurrentTvl, '%')} | ${r.reason} |`));
   lines.push('', `Backfill window ends: ${routes.find(r => r.readings?.liquidityFlow)?.readings.liquidityFlow.windowEnd ?? 'UNVERIFIED'}.`, '', '## Live staking and token trust', '', `Native staking benchmark: **${fmt(native.aprPct, '%')} APR** (${native.status}; ${native.note ?? native.reason}).`, '');
   lines.push(`Stader HBARX: **${stader.hbarPerHbarx ?? 'UNVERIFIED'} HBAR/HBARX** now; realized net APR: 7d **${fmt(stader.realized?.d7?.aprPct, '%')}**, 30d **${fmt(stader.realized?.d30?.aprPct, '%')}**, 60d **${fmt(stader.realized?.d60?.aprPct, '%')}**. Exchange-rate growth already reflects Stader's fee.`, '');
   lines.push('| Token | Trust | Age, days | Top-ten share | Admin | Wipe | Freeze | Pause | Supply | Reason |', '| --- | --- | ---: | ---: | --- | --- | --- | --- | --- | --- |');
@@ -261,6 +261,7 @@ function report(routes, input, live, stader, risks, native) {
   const gaps = [
     native.status === 'LIVE' ? 'Native APR is the best observed eligible-node rate; a client staking to another node may earn less.' : `Native staking uses the ${BENCHMARK_APR}% spec fallback: ${native.reason}.`,
     stader.realized?.d30?.status === 'LIVE' ? 'Stader historical exchange-rate APR is observed after its fee; future returns and redemption costs remain unknown.' : `Stader realized APR remains unavailable: ${stader.reason ?? stader.realized?.d30?.reason}.`,
+    !hasInputRewards && path.basename(input) === 'market-backfill-v2.json' ? 'The supplied V2 backfill has no rewards section; pool rewards came from the live LARI epoch when available.' : null,
     live.status === 'LIVE' ? 'LARI is a projected current-epoch allocation; position eligibility, accrued claims, historical rewards and payout are unverified.' : `LARI: ${live.reason}.`,
     ...Object.entries(risks).filter(([, r]) => r.status === 'UNRESOLVED').map(([symbol, r]) => `${symbol} trust is unresolved: ${r.reason}.`),
     'Position size, execution path and V2 depth are missing; price impact and break-even days are PENDING_DATA.',
@@ -269,9 +270,9 @@ function report(routes, input, live, stader, risks, native) {
     'Current pool balances use live Mirror Node reads but backfill token prices, so the current dollar valuation can differ from an executable quote.',
     'Contract holders below the 0.1% supply scan threshold are not subtracted from the concentration denominator; each reported top-ten account was checked on Mirror Node.',
     ...routes.filter(r => r.readings?.currentLiquidity?.status === 'UNRESOLVED').map(r => `${r.asset} current liquidity is unresolved: ${r.readings.currentLiquidity.reason}.`),
-    'Pools absent from the supplied backfill still need historical swaps, liquidity and token trust evidence.'
+    'Vaults and any future pools absent from the supplied backfill still need historical returns, liquidity and trust evidence.'
   ];
-  for (const g of gaps) lines.push(`- ${g}`);
+  for (const g of gaps) if (g) lines.push(`- ${g}`);
   for (const r of routes) if (r.readings?.reward?.status === PENDING) lines.push(`- ${r.asset}: ${r.readings.reward.reason}.`);
   lines.push('', '## Sources', '',
     `- [SaucerSwap current LARI epoch](${REWARDS_URL})`,
@@ -333,7 +334,7 @@ async function main() {
   routes.sort((a, b) => { const x = rank(a), y = rank(b); return x[0] - y[0] || x[1] - y[1] || x[2].localeCompare(y[2]); });
   fs.mkdirSync(outDir, { recursive: true });
   fs.writeFileSync(path.join(outDir, 'routes.json'), JSON.stringify(routes, null, 2) + '\n');
-  fs.writeFileSync(path.join(outDir, 'REPORT.md'), report(routes, input, live, stader, risks, native));
+  fs.writeFileSync(path.join(outDir, 'REPORT.md'), report(routes, input, live, stader, risks, native, data.rewards !== undefined));
   console.log(`Wrote ${routes.length} routes to ${outDir}`);
 }
 main().catch(e => { console.error(e.message); process.exitCode = 1; });

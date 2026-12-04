@@ -11,7 +11,7 @@ node routes/run.js --input routes/market-backfill.json
 node routes/run.js --input routes/market-backfill-v2.json
 ```
 
-The second command is for the incoming V2 file. Alternatively, put either backfill in the repository root, `routes/`, or `routes/input/` and run `node routes/run.js`; V2 wins when both exist. An explicit `--input` wins over auto-discovery. Each run overwrites `routes/out/routes.json` and `routes/out/REPORT.md`. Backfill JSON files are ignored by Git. Work on `codex-routes`, pull before editing and before pushing, commit only `/routes`, and stop on merge conflicts.
+The second command uses the copied V2 file and is the current run. Alternatively, put either backfill in the repository root, `routes/`, or `routes/input/` and run `node routes/run.js`; V2 wins when both exist. An explicit `--input` wins over auto-discovery. Each run overwrites `routes/out/routes.json` and `routes/out/REPORT.md`. The original backfill is ignored by root `.gitignore`; the 124 MB V2 input is ignored by `routes/.gitignore` and stays local. Work on `codex-routes`, pull before editing and before pushing, commit only `/routes`, and stop on merge conflicts.
 
 ## File and folder map
 
@@ -19,8 +19,9 @@ The second command is for the incoming V2 file. Alternatively, put either backfi
 | --- | --- |
 | `routes/run.js` | CLI input selection, LARI and Stader reads, 30/60-day scoring, verdicts, ranking, output generation. |
 | `routes/risk.js` | Mirror Node token trust, smart-contract holder classification, current pool balances, native staking rate. |
+| `routes/.gitignore` | Keeps the large V2 input and macOS metadata out of commits. |
 | `routes/market-backfill.json` | Local ignored 60-day input used for the current report. |
-| `routes/market-backfill-v2.json` | Future local ignored input with added V2 pools and rewards. |
+| `routes/market-backfill-v2.json` | Current local ignored input with eight pools, including three added V2 pools. Its supplied version has **no** top-level `rewards` section. |
 | `routes/out/routes.json` | Generated machine-readable verdict array. |
 | `routes/out/REPORT.md` | Generated ranked routes, top pick or pending decision, trust, rates, and gaps. |
 
@@ -73,7 +74,7 @@ For other tokens, `risk.js:largeHolders` scans holders above **0.1% of supply**,
 
 ## Route coverage and verdicts
 
-`run.js:main` emits native staking, Stader HBARX, every input LP pool, xSAUCE, HBAR/USDC V2, HBAR/SAUCE V2, USDC/USDT0 V2, ICHI vaults, Bonzo Vaults, Bonzo Lend, HLiquity, and HBARX looping. Missing V2 pools and vault returns are WAIT. Bonzo Lend, HLiquity and looping are policy AVOID entries from the spec. Each pool's `readings.strategy.selected` says `full-range` or `managed-range`; each verdict has a one-line plain-English reason. The current backfill ranks HBAR/DOVU full range as TOP_PICK; reruns can change that.
+`run.js:main` emits native staking, Stader HBARX, every input LP pool, xSAUCE, HBAR/USDC V2, HBAR/SAUCE V2, USDC/USDT0 V2, ICHI vaults, Bonzo Vaults, Bonzo Lend, HLiquity, and HBARX looping. The current V2 file adds `0.0.3964804` (USDC/HBAR), `0.0.10418141` (USDC/USDT0), and `0.0.3951117` (SAUCE/HBAR V2). Missing pools and vault returns are WAIT. Bonzo Lend, HLiquity and looping are policy AVOID entries from the spec. Each pool's `readings.strategy.selected` says `full-range` or `managed-range`; each verdict has a one-line plain-English reason. The current V2 run ranks HBAR/DOVU full range as TOP_PICK. It treats USDC/USDT0 and USDC/HBAR as AVOID under the requested HTS trust rules, and SAUCE/HBAR V2 as WAIT because its managed-range inventory return is not verified. Reruns can change these results.
 
 ## Known gaps and limitations
 
@@ -83,12 +84,12 @@ For other tokens, `risk.js:largeHolders` scans holders above **0.1% of supply**,
 - Exact V2 time in range and concentrated-liquidity inventory P&L cannot be reconstructed from swaps. Managed results report observed-swap share and use full-range IL as an explicitly labelled proxy.
 - Top-ten candidates are checked against Mirror Node contracts. Contract balances below the 0.1% supply scan threshold remain in the denominator; borderline concentration needs a fuller crawl.
 - Position size, entry/exit paths, price impact, network fees and Stader redemption costs are unavailable; break-even days and several health gates remain `PENDING_DATA`.
-- Incoming V2 data and vault evidence are absent. The scorer loads added pools and reward rows automatically when supplied.
+- The supplied V2 data has all three added pools but no `rewards` section despite the handoff description; the current run uses the live LARI epoch. Vault evidence is still absent. The scorer accepts a future input reward section automatically.
 - TOP_PICK currently ranks by 30-day APR. The spec's qualitative bonus for steady LP inflow has no numeric weight and is not invented here.
 
 ## Next steps
 
-1. Add `market-backfill-v2.json` in `routes/`, rerun, and review USDC/USDT0 trust and added pool verdicts.
+1. Obtain a verified per-pool `rewards` section or historical LARI accruals if the teammate intended to include them in V2; compare them with live epoch allocations before changing verdicts.
 2. Add current prices, executable quote depth, position size, and entry/exit paths for price-impact gates and break-even days.
 3. Add a live trailing LP-event window and verified historical LARI accruals, retaining the backfill endpoint for reproducibility.
 4. Obtain V2 position inventory and elapsed time in range to replace the managed IL proxy.
