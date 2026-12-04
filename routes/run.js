@@ -217,7 +217,10 @@ function poolRoute(pool, data, rewards, prices, end, risks, liquidity) {
   const trusted = trustA === false || trustB === false ? false : trustA === true && trustB === true ? true : null;
   const fullApr = w30.netVsHoldAprPct;
   const managedApr = w30.managedRange?.netWithRewardAndFullRangeIlProxyAprPct ?? null;
-  const selected = managedApr !== null && fullApr !== null && managedApr > fullApr ? 'managed-range' : 'full-range';
+  const fullNet = w30.netVsHoldPct;
+  const managedNet = w30.managedRange?.netWithRewardAndFullRangeIlProxyPct ?? null;
+  // Full range is the verified choice and wins ties; managed only on a strict net win.
+  const selected = managedNet !== null && fullNet !== null && managedNet > fullNet ? 'managed-range' : 'full-range';
   const strategyReason = pool.version?.toLowerCase() !== 'v2' ? 'V1 only supports full-range liquidity' :
     selected === 'managed-range' ? 'Managed-range proxy exceeds full range, but inventory P&L is unverified' :
     w30.managedRange?.recenters > 0 && fullApr !== null && managedApr !== null ? 'Full range beats the managed proxy; price moves cause costly recenters' :
@@ -276,7 +279,7 @@ function report(routes, input, live, stader, risks, native, hasInputRewards) {
   lines.push('', '## Data gaps', '');
   const gaps = [
     native.status === 'LIVE' ? 'Native APR is the best observed eligible-node rate; a client staking to another node may earn less.' : `Native staking uses the ${BENCHMARK_APR}% spec fallback: ${native.reason}.`,
-    stader.realized?.d30?.status === 'LIVE' ? 'Stader historical exchange-rate APR is observed after its fee; future returns and redemption costs remain unknown.' : `Stader realized APR remains unavailable: ${stader.reason ?? stader.realized?.d30?.reason}.`,
+    stader.realized?.d30?.status === 'LIVE' ? 'Stader historical exchange-rate APR is observed after its fee; future returns remain unknown. Entry is a direct mint and exit is a free 24h unstake; a DEX sale is an optional alternative.' : `Stader realized APR remains unavailable: ${stader.reason ?? stader.realized?.d30?.reason}.`,
     !hasInputRewards && path.basename(input) === 'market-backfill-v2.json' ? 'The supplied V2 backfill has no rewards section; pool rewards came from the live LARI epoch when available.' : null,
     live.status === 'LIVE' ? 'LARI is a projected current-epoch allocation; position eligibility, accrued claims, historical rewards and payout are unverified.' : `LARI: ${live.reason}.`,
     ...Object.entries(risks).filter(([, r]) => r.status === 'UNRESOLVED').map(([symbol, r]) => `${symbol} trust is unresolved: ${r.reason}.`),
@@ -322,11 +325,13 @@ async function main() {
   const stader30 = stader.realized?.d30;
   const stader60 = stader.realized?.d60;
   const staderApr = stader30?.status === 'LIVE' ? stader30.aprPct : STADER_FALLBACK_APR;
-  const staderLabel = hbarxRisk?.trusted === false ? 'AVOID' : 'WAIT';
-  const staderReason = hbarxRisk?.trusted === false ? `HBARX is untrusted: ${hbarxRisk.reason}` : hbarxRisk?.trusted === null ? 'HBARX token trust is unresolved' : stader30?.status === 'LIVE' && stader30.aprPct <= BENCHMARK_APR ? 'Realized HBARX APR does not beat native staking' : 'HBARX exit costs remain unresolved';
+  const staderRealized = stader30?.status === 'LIVE';
+  const staderBeatsNative = staderRealized && stader30.aprPct > BENCHMARK_APR;
+  const staderLabel = hbarxRisk?.trusted === false ? 'AVOID' : hbarxRisk?.trusted === true && staderBeatsNative ? 'SUPPLY' : 'WAIT';
+  const staderReason = hbarxRisk?.trusted === false ? `HBARX is untrusted: ${hbarxRisk.reason}` : hbarxRisk?.trusted === null ? 'HBARX token trust is unresolved' : staderBeatsNative ? `better staking: ${stader30.aprPct.toFixed(2)}% vs ${BENCHMARK_APR.toFixed(2)}% native; 24h unstake` : staderRealized ? 'Realized HBARX APR does not beat native staking' : 'HBARX realized APR is unresolved';
   const routes = [
     verdict('native-hbar-staking', 'HBAR', 'WAIT', 'Native staking is the live network benchmark', { status: native.status, aprPct: BENCHMARK_APR, source: native.source, rate: native, tokenRisk: { status: 'NATIVE_ASSET', reason: 'Native HBAR has no HTS token keys' }, windows: { d30: { days: 30, aprPct: BENCHMARK_APR, yieldPct: round(BENCHMARK_APR * 30 / 365) }, d60: { days: 60, aprPct: BENCHMARK_APR, yieldPct: round(BENCHMARK_APR * 60 / 365) } }, breakEven: { days: PENDING, reason: 'Network transaction fee is unknown' } }),
-    verdict('stader-hbarx', 'HBARX', staderLabel, staderReason, { status: stader30?.status === 'LIVE' ? 'LIVE_PARTIAL' : UNVERIFIED, tokenId: '0.0.834116', tokenRisk: hbarxRisk, exchangeRate: stader, aprPct: staderApr, fallbackAprPct: STADER_FALLBACK_APR, protocolRewardFeePct: 10, exitWaitHours: 24, windows: { d7: stader.realized?.d7 ?? { status: UNVERIFIED }, d30: stader30?.status === 'LIVE' ? { ...stader30, days: 30 } : { days: 30, estimatedYieldPct: round(STADER_FALLBACK_APR * 30 / 365), status: UNVERIFIED }, d60: stader60?.status === 'LIVE' ? { ...stader60, days: 60 } : { days: 60, estimatedYieldPct: round(STADER_FALLBACK_APR * 60 / 365), status: UNVERIFIED } }, breakEven: { days: PENDING, reason: 'Exit costs are unknown' } })
+    verdict('stader-hbarx', 'HBARX', staderLabel, staderReason, { status: stader30?.status === 'LIVE' ? 'LIVE_PARTIAL' : UNVERIFIED, tokenId: '0.0.834116', tokenRisk: hbarxRisk, exchangeRate: stader, aprPct: staderApr, fallbackAprPct: STADER_FALLBACK_APR, protocolRewardFeePct: 10, exitWaitHours: 24, entry: { method: 'direct mint', swapFeePct: 0, priceImpactPct: 0 }, exit: { method: '24h unstake', costPct: 0, dexSale: 'optional alternative' }, windows: { d7: stader.realized?.d7 ?? { status: UNVERIFIED }, d30: stader30?.status === 'LIVE' ? { ...stader30, days: 30, netVsHoldPct: stader30.yieldPct, netVsHoldAprPct: stader30.aprPct } : { days: 30, estimatedYieldPct: round(STADER_FALLBACK_APR * 30 / 365), status: UNVERIFIED }, d60: stader60?.status === 'LIVE' ? { ...stader60, days: 60, netVsHoldPct: stader60.yieldPct, netVsHoldAprPct: stader60.aprPct } : { days: 60, estimatedYieldPct: round(STADER_FALLBACK_APR * 60 / 365), status: UNVERIFIED } }, breakEven: { days: PENDING, entrySwap: 'none', reason: 'No entry swap: direct mint has no swap fee or price impact and 24h unstake is free' } })
   ];
   for (const pool of data.pools) routes.push(poolRoute(pool, data, live, prices, end, risks, liquidity[pool.contractId]));
   const names = new Set(data.pools.filter(p => p.version?.toLowerCase() === 'v2').map(p => [p.tokenA.symbol, p.tokenB.symbol].sort().join('/').toUpperCase()));

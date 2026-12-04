@@ -1,6 +1,6 @@
 # HubX DeFi routes
 
-Generated: 2026-12-04T20:56:16.416Z
+Generated: 2026-12-04T21:13:05.835Z
 Input: market-backfill-v2.json
 
 ## Overall verdict
@@ -11,17 +11,17 @@ TOP_PICK — HBAR/DOVU: Top pick: full range beats staking; too volatile for a t
 
 | Rank | Route | Strategy | Verdict | Pool liquidity | Stablecoin peg | 30d net APR vs hold | 60d net APR vs hold | V2 managed net proxy APR, 30d | 24h LP flow at backfill end | Reason |
 | ---: | --- | --- | --- | ---: | --- | ---: | ---: | ---: | ---: | --- |
-| 1 | HBAR/DOVU (V2) | full-range | TOP_PICK | $194,382 | — | 29.50% | 50.67% | -45.78% | 0.06% | Top pick: full range beats staking; too volatile for a tight range |
-| 2 | HBAR/gib (V2) | full-range | SUPPLY | $89,934 | — | 2.94% | 3.27% | 2.94% | 0.00% | Full-range net yield beats staking with steady fees |
-| 3 | SAUCE/HBAR (V2) | managed-range | WAIT | $197,754 | — | 36.01% | 37.25% | 36.01% | 1.77% | Managed-range proxy looks stronger, but its inventory return is unverified |
-| 4 | USDC/HBAR (V2) | full-range | WAIT | $2,796,869 | USDC: 0.21% OK | 1.52% | -14.40% | -0.30% | -1.58% | 30-day net yield does not beat the staking benchmark |
-| 5 | USDC/USDT0 (V2) | full-range | WAIT | $269,112 | USDC: 0.21% OK; USDT0: 0.13% OK | 1.40% | 1.30% | 1.40% | -19.64% | 30-day net yield does not beat the staking benchmark |
-| 6 | SAUCE/HBAR (V1) | full-range | WAIT | $491,134 | — | 1.15% | 0.39% | — | 0.00% | Recent fees are less than half the 30-day pace |
-| 7 | HBARX/HBAR (V2) | full-range | WAIT | $4,404,880 | — | 0.34% | 0.41% | 0.34% | -0.15% | Recent fees are less than half the 30-day pace |
-| 8 | Bonzo Vaults | PENDING_DATA | WAIT | — | — | — | — | — | — | Unverified returns |
-| 9 | ICHI vaults | PENDING_DATA | WAIT | — | — | — | — | — | — | Unverified returns |
-| 10 | HBAR | — | WAIT | — | — | — | — | — | — | Native staking is the live network benchmark |
-| 11 | HBARX | — | WAIT | — | — | — | — | — | — | HBARX exit costs remain unresolved |
+| 1 | HBAR/DOVU (V2) | full-range | TOP_PICK | $194,365 | — | 29.50% | 50.67% | -45.78% | 0.06% | Top pick: full range beats staking; too volatile for a tight range |
+| 2 | HBARX | — | SUPPLY | — | — | 5.93% | 5.91% | — | — | better staking: 5.93% vs 1.81% native; 24h unstake |
+| 3 | HBAR/gib (V2) | full-range | SUPPLY | $89,934 | — | 2.94% | 3.27% | 2.94% | 0.00% | Full-range net yield beats staking with steady fees |
+| 4 | SAUCE/HBAR (V2) | managed-range | WAIT | $197,751 | — | 36.01% | 37.25% | 36.01% | 1.77% | Managed-range proxy looks stronger, but its inventory return is unverified |
+| 5 | USDC/HBAR (V2) | full-range | WAIT | $2,796,578 | USDC: 0.21% OK | 1.52% | -14.40% | -0.30% | -1.58% | 30-day net yield does not beat the staking benchmark |
+| 6 | USDC/USDT0 (V2) | full-range | WAIT | $269,112 | USDC: 0.21% OK; USDT0: 0.13% OK | 1.40% | 1.30% | 1.40% | -19.64% | 30-day net yield does not beat the staking benchmark |
+| 7 | SAUCE/HBAR (V1) | full-range | WAIT | $491,134 | — | 1.15% | 0.39% | — | 0.00% | Recent fees are less than half the 30-day pace |
+| 8 | HBARX/HBAR (V2) | full-range | WAIT | $4,404,880 | — | 0.34% | 0.41% | 0.34% | -0.15% | Recent fees are less than half the 30-day pace |
+| 9 | Bonzo Vaults | PENDING_DATA | WAIT | — | — | — | — | — | — | Unverified returns |
+| 10 | ICHI vaults | PENDING_DATA | WAIT | — | — | — | — | — | — | Unverified returns |
+| 11 | HBAR | — | WAIT | — | — | — | — | — | — | Native staking is the live network benchmark |
 | 12 | xSAUCE | — | WAIT | — | — | — | — | — | — | Estimated xSAUCE return is unverified and has SAUCE price risk |
 | 13 | HBAR/BONZO (V2) | full-range | AVOID | $113,412 | — | -5.65% | -2.80% | -9.30% | 0.00% | BONZO is untrusted: top ten non-excluded holders own 78.0425% |
 | 14 | Bonzo Lend | — | AVOID | — | — | — | — | — | — | Exploited July 11 2026 in a $9.05 million oracle attack |
@@ -40,8 +40,8 @@ Stader HBARX: **1.44866155 HBAR/HBARX** now; realized net APR: 7d **5.94%**, 30d
 | --- | --- | ---: | ---: | --- | --- | --- | --- | --- | --- |
 | HBAR | TRUSTED | 1469 | — | false | false | false | false | true | protocol-controlled mint (wrapper/liquid staking) |
 | SAUCE | TRUSTED | 1740 | 49.22% | true | false | false | false | true | No flagged keys or holder concentration above 50% |
-| DOVU | TRUSTED | 1186 | 12.42% | false | false | false | false | false | No flagged keys or holder concentration above 50% |
-| gib | TRUSTED | 717 | 25.34% | false | false | false | false | true | No flagged keys or holder concentration above 50% |
+| DOVU | TRUSTED | 1186 | 12.88% | false | false | false | false | false | No flagged keys or holder concentration above 50% |
+| gib | TRUSTED | 717 | 25.33% | false | false | false | false | true | No flagged keys or holder concentration above 50% |
 | BONZO | UNTRUSTED | 658 | 78.04% | false | false | false | false | false | top ten non-excluded holders own 78.0425% |
 | HBARX | TRUSTED | 1701 | 40.65% | true | false | false | false | true | protocol-controlled mint (wrapper/liquid staking) |
 | USDC | TRUSTED | 1900 | — | true | false | true | false | true | regulated stablecoin, issuer-controlled keys |
@@ -66,7 +66,7 @@ HBAR in LP pools is the WHBAR HTS token `0.0.1456986`; native HBAR staking uses 
 ## Data gaps
 
 - Native APR is the best observed eligible-node rate; a client staking to another node may earn less.
-- Stader historical exchange-rate APR is observed after its fee; future returns and redemption costs remain unknown.
+- Stader historical exchange-rate APR is observed after its fee; future returns remain unknown. Entry is a direct mint and exit is a free 24h unstake; a DEX sale is an optional alternative.
 - The supplied V2 backfill has no rewards section; pool rewards came from the live LARI epoch when available.
 - LARI is a projected current-epoch allocation; position eligibility, accrued claims, historical rewards and payout are unverified.
 - Position size, execution path and V2 depth are missing; price impact and break-even days are PENDING_DATA.

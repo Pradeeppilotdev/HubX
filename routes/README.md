@@ -2,6 +2,11 @@
 
 This folder scores Hedera yield routes from a 60-day SaucerSwap backfill and read-only mainnet data. It writes one verdict per route in the shared `id`, `lane`, `asset`, `chain`, `label`, `reason`, `readings`, `action`, `ts` shape, plus a ranked Markdown report. It uses no wallet, key, or transaction. The externally supplied `DeFi_Engine_Spec.md` is the rule source; `Hedera_Yield_Routes_Research.md` supplies route mechanics, IDs, and fallback observations.
 
+## Changes
+
+- **Strategy tie-break:** a pool selects full range when its full-range net meets or exceeds the managed-range net; managed range is chosen only on a strict net win. Unverified managed-only wins stay `WAIT`, and a full-range pick is judged on the full-range numbers.
+- **Staking routes:** an unknown break-even no longer blocks a route with no entry swap. Stader HBARX enters by direct mint (no swap fee or price impact) and exits by a free 24h unstake, with a DEX sale as an optional alternative. When its realized APR beats the native staking benchmark it is `SUPPLY` with reason `better staking: X% vs Y% native; 24h unstake`.
+
 ## Run it
 
 From the HubX repository root, with Node.js 22 or later and network access:
@@ -104,7 +109,7 @@ For other tokens, `risk.js:largeHolders` scans holders above **0.1% of supply**,
 - Current-epoch LARI rewards are projected across historical 30/60-day windows; past accrual, eligibility and payout are unverified. A successful epoch with no pool row is zero; a failed fetch is unverified.
 - Exact V2 time in range and concentrated-liquidity inventory P&L cannot be reconstructed from swaps. Managed results report observed-swap share and use full-range IL as an explicitly labelled proxy.
 - Top-ten candidates are checked against Mirror Node contracts. Contract balances below the 0.1% supply scan threshold remain in the denominator; borderline concentration needs a fuller crawl.
-- Position size, entry/exit paths, price impact, network fees and Stader redemption costs are unavailable; break-even days and several health gates remain `PENDING_DATA`.
+- Position size, execution path, V2 depth, price impact and network fees are unavailable; break-even days and several health gates remain `PENDING_DATA`. Stader HBARX uses a direct mint and a free 24h unstake, so its unknown break-even does not block a `SUPPLY` verdict.
 - The supplied V2 data has all three added pools but no `rewards` section despite the handoff description; the current run uses the live LARI epoch. Vault evidence is still absent. The scorer accepts a future input reward section automatically.
 - TOP_PICK currently ranks by 30-day APR. The spec's qualitative bonus for steady LP inflow has no numeric weight and is not invented here.
 
