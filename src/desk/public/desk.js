@@ -26,7 +26,6 @@ function showPool(pool, offer) {
   for (const button of list.querySelectorAll('button')) {
     button.setAttribute('aria-pressed', String(button.dataset.pool === pool.poolId));
   }
-  document.querySelector('.verdict-panel').dataset.verdict = pool.verdict;
   text('pool-id', `${pool.poolId} · ${String(pool.version ?? '').toUpperCase()}`);
   text('pool-title', pool.pair);
   showBadge(document.getElementById('verdict-label'), pool.verdict);
