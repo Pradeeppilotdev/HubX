@@ -37,7 +37,7 @@ def plan(side, X, T):
         hi = max(hi, lo)
         mid_e = (lo + hi) / 2
         t1, t2 = hi20, mid_e + 3.0 * a
-        risk, reward = mid_e - inv, t1 - mid_e
+        risk, reward, reward_t1 = mid_e - inv, t2 - mid_e, t1 - mid_e
     else:
         inv = tl + T["inv_tl_atr"] * a
         if sh is not None:
@@ -47,25 +47,26 @@ def plan(side, X, T):
         lo = min(lo, hi)
         mid_e = (lo + hi) / 2
         t1, t2 = lo20, max(mid_e - 3.0 * a, mid_e * 0.01)
-        risk, reward = inv - mid_e, mid_e - t1
+        risk, reward, reward_t1 = inv - mid_e, mid_e - t2, mid_e - t1
     stop = risk / mid_e
-    rr = reward / risk if risk > 0 else None
+    rr = reward / risk if risk > 0 else None          # gate (rev 3): reward to t2
+    rr_t1 = reward_t1 / risk if risk > 0 else None   # t1 stays the take-50% level; reported only
     ok = room and rr is not None and rr >= T["min_rr"] and stop <= T["max_stop_pct"] / 100
-    # entry that would pass the gate: R:R >= min_rr  ->  E = (t1 + k*inv) / (1 + k); stop <= max  ->  bound on E
+    # entry that would pass the gate. t2 = E +/- 3 ATRd, so R:R to t2 >= k  <=>  |E - inv| <= 3 ATRd / k;
+    # stop <= m  <=>  E <= inv / (1 - m) (long) or E >= inv / (1 + m) (short)
     k, m = T["min_rr"], T["max_stop_pct"] / 100
-    e_rr = (t1 + k * inv) / (1 + k)
-    e_need = min(e_rr, inv / (1 - m)) if side == "long" else max(e_rr, inv / (1 + m))
-    return dict(lo=lo, hi=hi, mid=mid_e, inv=inv, t1=t1, t2=t2, stop=stop, rr=rr, ok=ok, e_need=e_need, room=room)
+    e_need = min(inv + 3.0 * a / k, inv / (1 - m)) if side == "long" else max(inv - 3.0 * a / k, inv / (1 + m))
+    return dict(lo=lo, hi=hi, mid=mid_e, inv=inv, t1=t1, t2=t2, stop=stop, rr=rr, rr_t1=rr_t1, ok=ok, e_need=e_need, room=room)
 
 
 def gate_wait(side, P, X, ctx_txt):
     """BUY_ZONE / SHORT_ZONE that fails the trade-quality gate -> WAIT."""
     rr_txt = f"{P['rr']:.2f}" if P["rr"] is not None else "n/a (stop beyond entry)"
-    reason = f"{ctx_txt}: setup valid, risk too wide (stop {P['stop'] * 100:.1f}%, R:R {rr_txt})"
+    reason = f"{ctx_txt}: setup valid, risk too wide (stop {P['stop'] * 100:.1f}%, R:R to t2 {rr_txt})"
     if not P["room"]:
         reason += "; no room between the entry zone and the invalidation"
     verb = "buy at <=" if side == "long" else "sell at >="
-    watch = f"a limit {verb} {px(P['e_need'])} (R:R >= 1.5 to t1 {px(P['t1'])}, stop <= 15% at {px(P['inv'])})"
+    watch = f"a limit {verb} {px(P['e_need'])} (R:R >= 1.5 to t2, stop <= 15% at {px(P['inv'])})"
     gap = abs(X["mark"] - P["e_need"]) / X["atrd"]
     return "WAIT", reason, False, {"fails": [("price", watch, P["e_need"], gap)], "gate": True,
                                       "gate_stop_pct": round(P["stop"] * 100, 3),
@@ -170,7 +171,8 @@ def zone_action(coin, side, X, now, T):
     size = book.get(size_k, 0.0) if book.get("status") == "OK" else 0.0
     act = {"venue": "hyperliquid", "market": coin, "side": side,
            "entry_zone": [px(lo), px(hi)], "invalidation": px(inv), "targets": [px(t1), px(t2)],
-           "stop_distance_pct": round(stop * 100, 3), "reward_to_t1_over_risk": round(P["rr"], 3),
+           "stop_distance_pct": round(stop * 100, 3), "reward_to_t1_over_risk": round(P["rr_t1"], 3),
+           "reward_to_t2_over_risk": round(P["rr"], 3),
            "max_size_usd_1pct": round(size, 2), "depth_truncated": bool(book.get(trunc_k, False)),
            "leverage_cap": cap, "suggested_leverage": min(cap, 3),
            "risk_note": f"<= 2% of account at risk if invalidation hits: size = 0.02*account / {stop:.4f}",
