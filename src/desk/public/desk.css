@@ -16,9 +16,10 @@
   --input: #e4e4e7;
   --ring: #a1a1aa;
   --destructive: #e7000b;
-  --sup-bg: #f4f4f5; --sup-fg: #3f3f46;
-  --wait-bg: #f4f4f5; --wait-fg: #71717a;
-  --avoid-bg: #e7000b; --avoid-fg: #ffffff;
+  --top-bg: #d1fae5; --top-fg: #065f46;
+  --sup-bg: #dbeafe; --sup-fg: #1e40af;
+  --wait-bg: #fef3c7; --wait-fg: #92400e;
+  --avoid-bg: #fee2e2; --avoid-fg: #991b1b;
   --radius: 0.625rem;
   --glass: rgb(255 255 255 / 0.72);
   --glass-border: #e4e4e7;
@@ -54,9 +55,10 @@
     --input: #27272a;
     --ring: #d4d4d8;
     --destructive: #ef4444;
-    --sup-bg: #27272a; --sup-fg: #e4e4e7;
-    --wait-bg: #27272a; --wait-fg: #a1a1aa;
-    --avoid-bg: #ef4444; --avoid-fg: #ffffff;
+    --top-bg: #064e3b; --top-fg: #6ee7b7;
+    --sup-bg: #1e3a8a; --sup-fg: #93c5fd;
+    --wait-bg: #451a03; --wait-fg: #fcd34d;
+    --avoid-bg: #7f1d1d; --avoid-fg: #fca5a5;
     --glass: rgb(24 24 27 / 0.55);
     --glass-border: rgb(255 255 255 / 0.08);
     --highlight: rgb(255 255 255 / 0.07);
@@ -80,8 +82,9 @@
   --muted: #27272a; --muted-foreground: #a1a1aa;
   --accent: #27272a; --accent-foreground: #fafafa;
   --border: #27272a; --input: #27272a; --ring: #d4d4d8; --destructive: #ef4444;
-  --sup-bg: #27272a; --sup-fg: #e4e4e7; --wait-bg: #27272a; --wait-fg: #a1a1aa;
-  --avoid-bg: #ef4444; --avoid-fg: #ffffff;
+  --top-bg: #064e3b; --top-fg: #6ee7b7;
+  --sup-bg: #1e3a8a; --sup-fg: #93c5fd; --wait-bg: #451a03; --wait-fg: #fcd34d;
+  --avoid-bg: #7f1d1d; --avoid-fg: #fca5a5;
   --glass: rgb(24 24 27 / 0.55); --glass-border: rgb(255 255 255 / 0.08); --highlight: rgb(255 255 255 / 0.07);
   --glow-a: rgb(250 250 250 / 0.06); --glow-b: rgb(250 250 250 / 0.04); --glow-c: rgb(250 250 250 / 0.03);
   --grid-line: rgb(255 255 255 / 0.045); --title-a: #fafafa; --title-b: #a1a1aa;
@@ -173,12 +176,12 @@ a { color: inherit; }
 
 /* Badges — shadcn variants: default / secondary / outline / destructive */
 .verdict-badge { border-radius: 999px; padding: 3px 9px; font-size: 11px; font-weight: 600; white-space: nowrap; border: 1px solid transparent; }
-.verdict-badge[data-label="TOP_PICK"] { position: relative; overflow: hidden; background: var(--primary); color: var(--primary-foreground); }
+.verdict-badge[data-label="TOP_PICK"] { position: relative; overflow: hidden; background: var(--top-bg); color: var(--top-fg); }
 .verdict-badge[data-label="TOP_PICK"]::after { content: ""; position: absolute; inset: 0; width: 45%; background: linear-gradient(90deg, transparent, rgb(255 255 255 / 0.4), transparent); animation: hubx-sheen 2.8s ease-in-out infinite; }
 .verdict-badge[data-label="SUPPLY"] { background: var(--sup-bg); color: var(--sup-fg); }
 .verdict-badge[data-label="WAIT"] { background: var(--wait-bg); color: var(--wait-fg); }
 .verdict-badge[data-label="AVOID"] { background: var(--avoid-bg); color: var(--avoid-fg); }
-.verdict-badge[data-label="HOT"], .verdict-badge[data-label="HOT_STRETCHED"], .verdict-badge[data-label="BUY_ZONE"], .verdict-badge[data-label="SHORT_ZONE"], .verdict-badge[data-label="OK"] { background: var(--primary); color: var(--primary-foreground); }
+.verdict-badge[data-label="HOT"], .verdict-badge[data-label="HOT_STRETCHED"], .verdict-badge[data-label="BUY_ZONE"], .verdict-badge[data-label="SHORT_ZONE"], .verdict-badge[data-label="OK"] { background: var(--top-bg); color: var(--top-fg); }
 .verdict-badge[data-label="NO_DATA"], .verdict-badge[data-label="NONE"] { background: transparent; color: var(--muted-foreground); border: 1px dashed var(--muted-foreground); }
 .verdict-badge[data-label="BLOCK_SUGGESTED"], .verdict-badge[data-label="WARN"], .verdict-badge[data-label="UNTRUSTED"] { background: var(--avoid-bg); color: var(--avoid-fg); }
 
@@ -272,7 +275,7 @@ a { color: inherit; }
 .lane-table tbody tr:first-child td { border-top: 0; }
 .lane-table td:nth-child(3) { color: var(--muted-foreground); min-width: 220px; }
 .lane-table .verdict-badge { background: var(--secondary); color: var(--secondary-foreground); }
-.lane-table .verdict-badge[data-label="TOP_PICK"], .lane-table .verdict-badge[data-label="HOT"], .lane-table .verdict-badge[data-label="HOT_STRETCHED"], .lane-table .verdict-badge[data-label="BUY_ZONE"], .lane-table .verdict-badge[data-label="OK"] { background: var(--primary); color: var(--primary-foreground); }
+.lane-table .verdict-badge[data-label="TOP_PICK"], .lane-table .verdict-badge[data-label="HOT"], .lane-table .verdict-badge[data-label="HOT_STRETCHED"], .lane-table .verdict-badge[data-label="BUY_ZONE"], .lane-table .verdict-badge[data-label="OK"] { background: var(--top-bg); color: var(--top-fg); }
 .lane-table .verdict-badge[data-label="WAIT"], .lane-table .verdict-badge[data-label="NO_DATA"], .lane-table .verdict-badge[data-label="NONE"] { background: transparent; color: var(--muted-foreground); border-color: var(--border); }
 .lane-table .verdict-badge[data-label="BLOCK_SUGGESTED"], .lane-table .verdict-badge[data-label="WARN"], .lane-table .verdict-badge[data-label="UNTRUSTED"] { background: var(--destructive); color: #fff; }
 @media (max-width: 640px) { .lanes-head { flex-direction: column; } }
@@ -373,15 +376,15 @@ a { color: inherit; }
 .dist-head h2 { margin: 0; font-size: 15px; font-weight: 600; letter-spacing: -0.01em; }
 .dist-legend { display: flex; gap: 14px; flex-wrap: wrap; font-size: 12.5px; color: var(--muted-foreground); }
 .dist-legend .dist-dot { display: inline-block; width: 10px; height: 10px; border-radius: 3px; margin-right: 6px; }
-.dist-legend .dist-dot[data-label="TOP_PICK"] { background: var(--primary); }
-.dist-legend .dist-dot[data-label="SUPPLY"] { background: var(--muted-foreground); }
-.dist-legend .dist-dot[data-label="WAIT"] { background: #d4d4d8; }
+.dist-legend .dist-dot[data-label="TOP_PICK"] { background: #059669; }
+.dist-legend .dist-dot[data-label="SUPPLY"] { background: #2563eb; }
+.dist-legend .dist-dot[data-label="WAIT"] { background: #d97706; }
 .dist-legend .dist-dot[data-label="AVOID"] { background: var(--destructive); }
 .dist-bar { display: flex; gap: 3px; height: 8px; margin: 0 0 16px; }
 .dist-bar span { border-radius: 4px; min-width: 8px; }
-.dist-bar span[data-label="TOP_PICK"] { background: var(--primary); }
-.dist-bar span[data-label="SUPPLY"] { background: var(--muted-foreground); }
-.dist-bar span[data-label="WAIT"] { background: #d4d4d8; }
+.dist-bar span[data-label="TOP_PICK"] { background: #059669; }
+.dist-bar span[data-label="SUPPLY"] { background: #2563eb; }
+.dist-bar span[data-label="WAIT"] { background: #d97706; }
 .dist-bar span[data-label="AVOID"] { background: var(--destructive); }
 .dist-bar span[data-label="OTHER"] { background: var(--muted-foreground); }
 
