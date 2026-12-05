@@ -18,10 +18,11 @@
     <div class="masthead-inner">
       <a class="wordmark" href="/" aria-label="HubX home"><span class="brand-mark" aria-hidden="true">H</span>HubX</a>
       <nav class="rail-nav" aria-label="Desk sections">
-        <a href="#desk">Verdicts</a>
-        <a href="#lanes">All lanes</a>
-        <a href="#books">Ledger books</a>
-        <a href="#proof-heading">Proof</a>
+        <p class="rail-group">Desk</p>
+        <a href="#desk"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m12 2 9 4.9-9 4.9-9-4.9L12 2Z"/><path d="m3 11.9 9 4.9 9-4.9"/><path d="m3 16.9 9 4.9 9-4.9"/></svg>Verdicts</a>
+        <a href="#lanes"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></svg>All lanes</a>
+        <a href="#books"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 4h6a4 4 0 0 1 4 4v13a3 3 0 0 0-3-3H2V4Z"/><path d="M22 4h-6a4 4 0 0 0-4 4v13a3 3 0 0 1 3-3h7V4Z"/></svg>Ledger books</a>
+        <a href="#proof-heading"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 22s8-3.6 8-10V5l-8-3-8 3v7c0 6.4 8 10 8 10Z"/><path d="m9 11.5 2 2 4-4.5"/></svg>Proof</a>
       </nav>
       <div class="networks" aria-label="Networks">
         <span><i class="dot" aria-hidden="true"></i> Mainnet data</span>
@@ -167,8 +168,19 @@
     <section class="ask-panel" aria-labelledby="ask-heading">
       <div class="books-head"><h2 id="ask-heading">Ask the desk</h2><span class="ask-price">0.05 USDC · paid x402</span></div>
       <p class="books-note">A natural-language question, answered only from the live lane verdicts above. The model may cite verdict ids that exist — never invent one — and a deterministic answer covers it when the model is unavailable. Buyers pay via any x402 client; try the request:</p>
-      <input class="pool-search ask-input" id="ask-question" type="text" value="Where should I put 1 HBAR conservatively?" aria-label="Question for the desk">
-      <div class="command ask-command"><code id="ask-command"></code><button id="ask-copy" type="button">Copy request</button></div>
+      <div class="ask-composer">
+        <input class="ask-input-field" id="ask-question" type="text" value="Where should I put 1 HBAR conservatively?" aria-label="Question for the desk">
+        <div class="ask-bar">
+          <span class="ask-hint">Cites live verdicts only · deterministic fallback</span>
+          <button id="ask-copy" class="ask-send" type="button">Copy request</button>
+        </div>
+      </div>
+      <div class="ask-chips" role="group" aria-label="Suggested questions">
+        <button type="button" class="ask-chip" data-ask-question="Where should I put 1 HBAR conservatively?">Where should I put 1 HBAR?</button>
+        <button type="button" class="ask-chip" data-ask-question="What qualifies on the meme lane right now?">What qualifies on memes?</button>
+        <button type="button" class="ask-chip" data-ask-question="What should I avoid this week?">What to avoid?</button>
+      </div>
+      <div class="command ask-command"><code id="ask-command"></code></div>
     </section>
 
     <section class="books" aria-labelledby="books-heading">
@@ -184,7 +196,17 @@
         <div><dt>Net testnet USDC</dt><dd id="books-net">—</dd></div>
       </dl>
       <p class="metric-note" id="books-trades">Loading ledger…</p>
-      <ul class="books-list" id="books-list"></ul>
+      <div class="books-grid">
+        <div class="chart-card">
+          <div class="chart-head"><h3>Daily books</h3><span id="books-chart-caption" class="chart-caption">Loading…</span></div>
+          <div class="books-chart" id="books-chart" role="img" aria-label="Daily fee_in versus cost_out bar chart"></div>
+          <div class="chart-legend"><span><i class="sq fee"></i>fee_in</span><span><i class="sq cost"></i>cost_out</span><span id="books-chart-range" class="chart-range"></span></div>
+        </div>
+        <div class="feed-card">
+          <div class="chart-head feed-head"><h3>Agent activity</h3><span>HCS · live</span></div>
+          <ul class="books-list" id="books-list"></ul>
+        </div>
+      </div>
     </section>
 
     <section class="proof-sec" aria-labelledby="proof-heading">

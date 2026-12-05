@@ -236,6 +236,59 @@ function makeLedgerItem(event) {
   return item;
 }
 
+function renderDailyChart(events, asset) {
+  const byDay = new Map();
+  let totalFee = 0n;
+  let totalCost = 0n;
+  for (const event of events) {
+    const details = event.details ?? {};
+    if (event.type !== 'fee_in' && event.type !== 'cost_out') continue;
+    if (details.asset && asset && details.asset !== asset) continue;
+    const seconds = Number(String(event.consensus_timestamp ?? '').split('.')[0]);
+    if (!Number.isFinite(seconds) || !seconds) continue;
+    const day = new Date(seconds * 1000).toISOString().slice(0, 10);
+    const row = byDay.get(day) || { fee: 0n, cost: 0n };
+    const amount = BigInt(details.amountAtomic ?? 0);
+    if (event.type === 'fee_in') { row.fee += amount; totalFee += amount; }
+    else { row.cost += amount; totalCost += amount; }
+    byDay.set(day, row);
+  }
+  const chart = byId('books-chart');
+  const caption = byId('books-chart-caption');
+  const days = [...byDay.entries()].sort((a, b) => a[0].localeCompare(b[0])).slice(-7);
+  if (!days.length) {
+    chart.replaceChildren();
+    chart.textContent = 'No daily ledger entries yet.';
+    if (caption) caption.textContent = '—';
+    return;
+  }
+  let max = 1;
+  for (const [, row] of days) max = Math.max(max, Number(row.fee), Number(row.cost));
+  const usdc = (atomic) => `${(Number(atomic) / 1e6).toFixed(2)} USDC`;
+  const fmtDay = (iso) => new Date(`${iso}T00:00:00Z`).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', timeZone: 'UTC' });
+  const bar = (amount, cls, label) => {
+    const el = document.createElement('div');
+    el.className = `chart-bar ${cls}`;
+    el.style.height = amount === 0n ? '0%' : `${Math.max(6, Math.round((Number(amount) / max) * 100))}%`;
+    el.title = `${label}: ${usdc(amount)}`;
+    return el;
+  };
+  chart.replaceChildren(...days.map(([day, row]) => {
+    const col = document.createElement('div');
+    col.className = 'chart-day';
+    const bars = document.createElement('div');
+    bars.className = 'chart-bars';
+    bars.append(bar(row.fee, 'fee', 'fee_in'), bar(row.cost, 'cost', 'cost_out'));
+    const label = document.createElement('span');
+    label.className = 'chart-label';
+    label.textContent = fmtDay(day);
+    col.append(bars, label);
+    return col;
+  }));
+  if (caption) caption.textContent = `${days.length} day${days.length === 1 ? '' : 's'} · fee_in ${usdc(totalFee)} · cost_out ${usdc(totalCost)}`;
+  text('books-chart-range', `${fmtDay(days[0][0])} – ${fmtDay(days.at(-1)[0])} UTC`);
+}
+
 async function loadBooks(ledger) {
   if (!ledger?.topicId) return;
   const topicLink = document.getElementById('books-topic');
@@ -248,7 +301,7 @@ async function loadBooks(ledger) {
     const events = (messages ?? []).map((message) => {
       try {
         const bytes = Uint8Array.from(atob(message.message), (c) => c.charCodeAt(0));
-        return { sequence: message.sequence_number, ...JSON.parse(new TextDecoder().decode(bytes)) };
+        return { sequence: message.sequence_number, consensus_timestamp: message.consensus_timestamp, ...JSON.parse(new TextDecoder().decode(bytes)) };
       } catch {
         return null;
       }
@@ -274,8 +327,11 @@ async function loadBooks(ledger) {
     text('kpi-ledger-sub', `${executed} executed · ${rejected} blocked`);
     const list = document.getElementById('books-list');
     list.replaceChildren(...events.slice(0, 6).map(makeLedgerItem));
+    renderDailyChart(events, ledger.asset);
   } catch {
     text('books-trades', 'Ledger books are unavailable right now; the HCS topic link above has the raw record.');
+    const caption = byId('books-chart-caption');
+    if (caption) caption.textContent = 'Unavailable right now';
   }
 }
 
@@ -732,6 +788,13 @@ function renderAskCommand() {
   askCodeById.textContent = `curl -i -X POST '${window.location.origin}/ask' -H 'content-type: application/json' -d '${body}'`;
 }
 askInputById.addEventListener('input', renderAskCommand);
+for (const chip of document.querySelectorAll('[data-ask-question]')) {
+  chip.addEventListener('click', () => {
+    askInputById.value = chip.dataset.askQuestion;
+    renderAskCommand();
+    askInputById.focus();
+  });
+}
 renderAskCommand();
 byId('ask-copy').addEventListener('click', async () => {
   const button = byId('ask-copy');
