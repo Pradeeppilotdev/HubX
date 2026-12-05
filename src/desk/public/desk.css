@@ -715,3 +715,75 @@ body { overflow-x: clip; }
   .main-col > .wrap { width: min(100% - 28px, 1080px); }
   .pool-list .grp-label { flex: none; align-self: center; }
 }
+
+/* ---- Teammate pass: real links, bigger nav, brighter how-line, route cards, logo feel ---- */
+html { scroll-behavior: smooth; }
+@media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } }
+#desk, #lanes, .books, .proof-sec { scroll-margin-top: 112px; }
+
+.crumb a { color: var(--foreground); text-decoration: none; font-weight: 600; }
+.crumb a:hover { text-decoration: underline; text-underline-offset: 3px; }
+
+/* Sidebar: bigger targets */
+.rail-nav a { font-size: 14.5px; padding: 10px 12px; }
+.rail-nav svg { width: 17px; height: 17px; }
+.rail-nav a[aria-current="true"] { background: var(--accent); color: var(--accent-foreground); }
+
+/* Logo: violet-tinted mark that brightens, grows and wiggles on press */
+.brand-mark {
+  background: radial-gradient(120% 120% at 80% 0%, rgb(139 92 246 / 0.5), transparent 55%), var(--primary);
+  transition: transform .16s ease, filter .16s ease;
+}
+.wordmark:hover .brand-mark { filter: brightness(1.3); transform: scale(1.08); }
+.wordmark:active .brand-mark { animation: hubx-wiggle .34s ease; }
+@keyframes hubx-wiggle {
+  0% { transform: scale(0.94) rotate(0deg); }
+  35% { transform: scale(1.06) rotate(-4deg); }
+  65% { transform: scale(1.06) rotate(3deg); }
+  100% { transform: scale(1) rotate(0deg); }
+}
+
+/* How-it-works line: brighter tone, violet arrows */
+.how-line { color: color-mix(in srgb, var(--foreground) 80%, transparent); font-size: 12.5px; }
+.how-line span { color: #8b5cf6; opacity: 1; }
+
+/* Lane subtitle */
+.lane-sub { margin: 3px 0 0; font-size: 12.5px; line-height: 1.45; color: var(--muted-foreground); }
+
+/* Every route: bright block cards that open their own detail */
+.route-cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(215px, 1fr)); gap: 10px; padding: 14px; }
+.route-card {
+  border: 1px solid var(--glass-border);
+  border-radius: calc(var(--radius) - 2px);
+  background: var(--card);
+  padding: 13px 15px 12px;
+  cursor: pointer;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  transition: border-color .15s, transform .15s, box-shadow .15s;
+}
+.route-card:hover, .route-card:focus-visible { border-color: var(--ring); transform: translateY(-1px); box-shadow: 0 6px 18px rgb(16 24 40 / 0.08); outline: none; }
+.route-card-top { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; }
+.route-card-top strong { font-size: 14.5px; letter-spacing: -0.01em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.route-apr { font: 600 13px var(--mono); font-variant-numeric: tabular-nums; color: var(--foreground); flex: none; }
+.route-card .verdict-badge { align-self: flex-start; }
+.route-reason {
+  margin: 0;
+  font-size: 12.5px;
+  line-height: 1.45;
+  color: var(--muted-foreground);
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+.route-card-foot { margin-top: auto; padding-top: 8px; border-top: 1px solid var(--border); display: flex; align-items: center; justify-content: space-between; gap: 10px; font-size: 11.5px; color: var(--muted-foreground); }
+.route-card-foot a { color: var(--foreground); font-weight: 600; text-decoration: none; white-space: nowrap; }
+.route-card-foot a:hover { text-decoration: underline; text-underline-offset: 3px; }
+
+/* Ask: label the curl block as the agent API call */
+.ask-cmd-label { margin: 0 0 7px; font: 600 10.5px var(--mono); letter-spacing: .07em; text-transform: uppercase; color: var(--muted-foreground); }
+
+/* Ledger feed note */
+.feed-note { margin: 0 0 8px; font-size: 12px; color: color-mix(in srgb, var(--code-fg) 62%, transparent); }
