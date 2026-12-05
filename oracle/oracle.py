@@ -3,6 +3,7 @@
 
 import argparse
 import datetime as dt
+from decimal import Decimal
 import json
 import statistics
 import sys
@@ -279,14 +280,16 @@ def check(root):
 
 def make_row(symbol, token_id, pool_id, px, pool_source, feeds, medians, reason=None):
     oracle = medians.get(symbol)
-    divergence = (px / oracle - 1) * 100 if px is not None and oracle else None
+    divergence_exact = ((Decimal(str(px)) / Decimal(str(oracle)) - 1) * 100
+                        if px is not None and oracle else None)
+    divergence = float(divergence_exact) if divergence_exact is not None else None
     if divergence is None:
         flag = 'NONE'
         reason = reason or ('No fresh independent oracle' if oracle is None else 'Pool price unavailable')
     else:
-        magnitude = abs(divergence)
-        block = 0.5 if symbol in STABLES else 3.0
-        warn = 0.3 if symbol in STABLES else 1.0
+        magnitude = abs(divergence_exact)
+        block = Decimal('0.5') if symbol in STABLES else Decimal('3.0')
+        warn = Decimal('0.3') if symbol in STABLES else Decimal('1.0')
         if magnitude >= block:
             flag = 'BLOCK_SUGGESTED'
             reason = "pool price unreliable: don't trade/LP until it re-aligns"
