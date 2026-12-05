@@ -9,6 +9,7 @@ import { x402ResourceServer } from '@x402/core/server';
 import { ExactHederaScheme } from '@x402/hedera/exact/server';
 import { makePaymentAudit, readMarketBrief } from '../src/desk/brief.js';
 import { buyMarketBrief, buyVerdict } from '../src/desk/buy.js';
+import { buyX402Resource } from '../src/desk/generic-buy.js';
 import { createLedgerLogger } from '../src/desk/ledger.js';
 import { BRIEF_PRICE_ATOMIC, PAYMENT_NETWORK, TESTNET_USDC } from '../src/desk/offer.js';
 import { createDeskApp } from '../src/desk/server.js';
@@ -204,6 +205,8 @@ test('paid verdict returns the scored pool and logs its settlement, while missin
       poolId, pair: route.asset, verdict: route.label, reason: route.reason,
       scoredAt: route.ts, windowEnd: null, apr30: null, apr60: null, liquidityUsd: null,
     }],
+    profile: 'balanced',
+    sizeScale: 1,
     offer: { path: '/verdict', amountAtomic: BRIEF_PRICE_ATOMIC, network: PAYMENT_NETWORK },
     ledger: { topicId: '0.0.601', asset: '0.0.429274', network: PAYMENT_NETWORK },
   });
@@ -323,6 +326,77 @@ test('settled verdict replays per Idempotency-Key without a second charge', asyn
   assert.equal(replay.status, 200);
   assert.equal(replay.headers.get('hubx-idempotent-replay'), 'true');
   assert.equal((await replay.json()).verdict, 'TOP_PICK');
+  assert.equal(settled, 1);
+});
+
+test('paid /ask cites only existing verdict ids, books inference cost, and replays free', async (t) => {
+  const poolId = '0.0.3951117';
+  const route = {
+    id: `lp-${poolId}`, lane: 'route', asset: 'SAUCE/HBAR', chain: 'hedera',
+    label: 'TOP_PICK', reason: 'Steady fees', readings: { poolId }, ts: '2026-12-05T04:00:00Z',
+  };
+  const directory = await mkdtemp(join(tmpdir(), 'hubx-ask-'));
+  t.after(() => rm(directory, { recursive: true, force: true }));
+  const verdictPath = join(directory, 'routes.json');
+  await writeFile(verdictPath, JSON.stringify([route]));
+  let settled = 0;
+  const ledgerEvents = [];
+  const paymentServer = new x402ResourceServer({
+    async getSupported() {
+      return { kinds: [{ x402Version: 2, scheme: 'exact', network: PAYMENT_NETWORK, extra: offer.extra }], extensions: [], signers: {} };
+    },
+    async verify() { return { isValid: true, payer: '0.0.500' }; },
+    async settle() {
+      settled++;
+      return { success: true, network: PAYMENT_NETWORK, transaction: '0.0.502@1796400000.000000001', amount: '50000', payer: '0.0.500' };
+    },
+  });
+  paymentServer.register(PAYMENT_NETWORK, new ExactHederaScheme({
+    defaultAssets: { [PAYMENT_NETWORK]: { asset: TESTNET_USDC, decimals: 6 } },
+  }));
+  const app = createDeskApp({
+    paymentServer, payTo: recipientId, topicId: '0.0.601', verdictPath,
+    askInferenceFn: async () => ({
+      text: 'Supply [lp-0.0.3951117] now. [lp-0.0.9999999] would be invented.',
+      amountAtomic: '3000',
+      asset: TESTNET_USDC,
+      settlement: { transaction: '0.0.7162784@1796400000.000000001', amount: '3000' },
+    }),
+    async logLedger(event) {
+      ledgerEvents.push(event);
+      return { hashScanMessageTransaction: 'x', hashScanTopic: 'y', sequence: '1', message: 'z' };
+    },
+  });
+  const server = app.listen(0, '127.0.0.1');
+  t.after(() => new Promise(resolve => server.close(resolve)));
+  await once(server, 'listening');
+  const { port } = server.address();
+
+  const bought = await buyX402Resource({
+    signer: {
+      accountId: '0.0.500',
+      async createPartiallySignedTransferTransaction() { return 'fixture-signed-transfer'; },
+    },
+    url: `http://127.0.0.1:${port}/ask`,
+    method: 'POST',
+    body: { question: 'where should I put 1 HBAR conservatively?' },
+    maxAmountAtomic: '100000',
+  });
+  assert.equal(bought.charged, true);
+  assert.equal(bought.amountAtomic, '50000');
+  assert.equal(bought.resource.modelUsed, true);
+  assert.deepEqual(bought.resource.citations, ['lp-0.0.3951117']);
+  assert.equal(settled, 1);
+  assert.ok(ledgerEvents.some((e) => e.type === 'fee_in' && e.details.kind === 'ask_sale'));
+  assert.ok(ledgerEvents.some((e) => e.type === 'cost_out' && e.details.kind === 'inference_purchase'));
+
+  const replay = await fetch(`http://127.0.0.1:${port}/ask`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', 'Idempotency-Key': bought.idempotencyKey },
+    body: JSON.stringify({ question: 'where should I put 1 HBAR conservatively?' }),
+  });
+  assert.equal(replay.status, 200);
+  assert.equal(replay.headers.get('hubx-idempotent-replay'), 'true');
   assert.equal(settled, 1);
 });
 

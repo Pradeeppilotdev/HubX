@@ -65,6 +65,20 @@
     </section>
 
     <p id="status" class="load-status" role="status">Loading saved verdicts…</p>
+    <div class="lane-switch" role="tablist" aria-label="HubX lanes">
+      <button type="button" data-screen="routes" aria-pressed="true">Routes</button>
+      <button type="button" data-screen="eth" aria-pressed="false">ETH</button>
+      <button type="button" data-screen="meme" aria-pressed="false">Memes</button>
+      <button type="button" data-screen="price" aria-pressed="false">Price</button>
+      <button type="button" data-screen="oracle" aria-pressed="false">Oracle</button>
+      <span class="risk-switch" role="group" aria-label="Risk profile">
+        <button type="button" data-risk="conservative" aria-pressed="false">Conservative</button>
+        <button type="button" data-risk="balanced" aria-pressed="true">Balanced</button>
+        <button type="button" data-risk="aggressive" aria-pressed="false">Aggressive</button>
+      </span>
+    </div>
+
+    <div id="screen-routes">
     <div class="desk-layout" id="desk" hidden>
       <aside class="pool-panel" aria-labelledby="pools-heading">
         <header class="panel-heading"><h2 id="pools-heading">SaucerSwap pools</h2><span id="pool-count"></span></header>
@@ -104,28 +118,30 @@
       </div>
     </div>
 
-    <section class="lanes" aria-labelledby="lanes-heading">
-      <div class="lanes-head">
-        <div>
-          <h2 id="lanes-heading">All lanes</h2>
-          <p class="lane-sub">Every HubX lane from the synced files — verdict, reason, and action on every row.</p>
+      <section class="panel all-routes" aria-labelledby="all-routes-heading">
+        <header class="panel-heading"><h2 id="all-routes-heading">Every route</h2><span id="routes-count"></span></header>
+        <div class="lane-table-wrap flush">
+          <table class="lane-table">
+            <thead><tr><th>Route</th><th>Verdict</th><th>Reason</th><th>30d APR</th><th>Venue</th></tr></thead>
+            <tbody id="routes-rows"></tbody>
+          </table>
         </div>
-        <div class="lane-tabs" role="tablist" aria-label="Lanes">
-          <button type="button" data-lane="eth" aria-pressed="true">ETH</button>
-          <button type="button" data-lane="meme" aria-pressed="false">Memes</button>
-          <button type="button" data-lane="price" aria-pressed="false">Price</button>
-          <button type="button" data-lane="oracle" aria-pressed="false">Oracle</button>
-        </div>
+      </section>
+    </div>
+
+    <div id="screen-lane" hidden>
+      <div class="lane-screen-head">
+        <h2 id="lane-title">Lane</h2>
+        <span id="lane-updated" class="metric-note" role="status"></span>
       </div>
       <div id="lane-banner" class="lane-banner" hidden></div>
-      <div class="lane-table-wrap">
-        <table class="lane-table">
-          <thead><tr><th>Asset</th><th>Verdict</th><th>Reason</th><th>Action</th></tr></thead>
-          <tbody id="lane-rows"></tbody>
-        </table>
+      <div class="lane-grid">
+        <aside class="panel lane-list-panel" aria-label="Lane items">
+          <div class="lane-list" id="lane-list"></div>
+        </aside>
+        <section class="panel lane-detail" id="lane-detail" aria-live="polite"></section>
       </div>
-      <p class="metric-note" id="lane-status" role="status">Select a lane.</p>
-    </section>
+    </div>
 
     <section class="books" aria-labelledby="books-heading">
       <div class="books-head">

@@ -83,6 +83,7 @@ copy.addEventListener('click', async () => {
 async function loadBooks(ledger) {
   if (!ledger?.topicId) return;
   const topicLink = document.getElementById('books-topic');
+  ledgerTopicId = ledger.topicId;
   topicLink.href = `https://hashscan.io/testnet/topic/${encodeURIComponent(ledger.topicId)}`;
   try {
     const response = await fetch(`https://testnet.mirrornode.hedera.com/api/v1/topics/${encodeURIComponent(ledger.topicId)}/messages?limit=100&order=desc`);
@@ -155,13 +156,21 @@ try {
   status.textContent = 'Saved verdicts are unavailable. Reload to try again.';
 }
 
-// ---- All-lanes board (ETH / memes / price / oracle) ----
+
+// ---- Lane screens: list-left / detail-right per lane, live-updated ----
 const LANES = {
-  eth: { url: '/v1/eth/verdicts', qualifies: ['HOT', 'HOT_STRETCHED'] },
-  meme: { url: '/v1/meme/verdicts', qualifies: ['TOP_PICK', 'SUPPLY', 'HOT', 'HOT_STRETCHED'] },
-  price: { url: '/v1/price/verdicts', qualifies: ['BUY_ZONE', 'SHORT_ZONE', 'LONG', 'SHORT'] },
-  oracle: { url: '/v1/oracle', qualifies: ['OK', 'TIGHT', 'NONE'] },
+  eth: { title: 'ETH lane', url: '/v1/eth/verdicts', period: 120, qualifies: ['HOT', 'HOT_STRETCHED'] },
+  meme: { title: 'Meme lane', url: '/v1/meme/verdicts', period: 120, qualifies: ['TOP_PICK', 'SUPPLY', 'HOT', 'HOT_STRETCHED'] },
+  price: { title: 'Price lane', url: '/v1/price/verdicts', period: 900, qualifies: ['BUY_ZONE', 'SHORT_ZONE'] },
+  oracle: { title: 'Oracle lane', url: '/v1/oracle', period: 900, qualifies: ['OK', 'TIGHT', 'NONE'] },
 };
+const laneState = { screen: 'routes', risk: 'balanced', cache: {}, selected: {}, fetchedAt: {} };
+let ledgerTopicId = null;
+
+function shortAsset(asset) {
+  const value = String(asset ?? '—');
+  return /^0x[0-9a-fA-F]{40}$/.test(value) ? `${value.slice(0, 6)}…${value.slice(-4)}` : value;
+}
 
 function formatAction(action) {
   if (action == null) return '—';
@@ -169,64 +178,209 @@ function formatAction(action) {
   return String(action.line || action.instruction || action.type || action.action || '—').slice(0, 80);
 }
 
-function shortAsset(asset) {
-  const value = String(asset ?? '—');
-  return /^0x[0-9a-fA-F]{40}$/.test(value) ? `${value.slice(0, 6)}…${value.slice(-4)}` : value;
+function venueUrlFor(lane, raw) {
+  if (lane === 'eth') {
+    return /^0x[0-9a-fA-F]{40}$/.test(raw.asset || '')
+      ? `https://app.uniswap.org/swap?chain=ethereum&inputCurrency=ETH&outputCurrency=${raw.asset}` : null;
+  }
+  if (lane === 'price') return `https://app.hyperliquid.xyz/trade/${encodeURIComponent(raw.asset || raw.coin || '')}`;
+  if (lane === 'oracle') return raw.pool_id ? `https://hashscan.io/mainnet/contract/${raw.pool_id}` : null;
+  if (lane === 'meme') {
+    const poolId = raw.readings?.pool?.pool || raw.readings?.pool_id;
+    if (poolId) return `https://www.saucerswap.finance/pool/${poolId}`;
+    return /^0\.0\.\d+$/.test(raw.asset || '') ? `https://hashscan.io/mainnet/token/${raw.asset}` : null;
+  }
+  return null;
 }
 
-function laneRowsFor(lane, data) {
+function statsFor(lane, raw) {
+  const readings = raw.readings || {};
+  if (lane === 'eth') {
+    return [
+      ['Price USD', readings.price_usd != null ? `$${Number(readings.price_usd).toLocaleString('en-US', { maximumFractionDigits: 6 })}` : null],
+      ['Venue', readings.pool?.venue ?? null],
+      ['Quote', readings.pool?.quote ?? null],
+      ['Pool', readings.pool?.pool ? shortAsset(readings.pool.pool) : null],
+    ].filter(([, value]) => value != null && value !== '');
+  }
+  if (lane === 'oracle') {
+    return [
+      ['Divergence', raw.divergence_pct == null ? null : `${raw.divergence_pct}%`],
+      ['Flag', raw.flag || null],
+      ['Pool', raw.pool_id ? shortAsset(raw.pool_id) : null],
+    ].filter(([, value]) => value != null && value !== '');
+  }
+  if (lane === 'price') {
+    const action = raw.action || {};
+    return [
+      ['Instruction', action.instruction || null],
+      ['Entry', action.entry_price ?? action.entry ?? null],
+      ['Stop', action.stop_price ?? action.stop ?? null],
+      ['Leverage', action.leverage ?? null],
+    ].filter(([, value]) => value != null && value !== '');
+  }
+  const picks = [['Price USD', readings.priceUsd ?? readings.price_usd], ['Market cap', readings.marketCapUsd ?? readings.mcapUsd], ['Liquidity', readings.liquidityUsd], ['Trust', readings.trust?.verdict || readings.trust?.status]];
+  return picks.filter(([, value]) => value != null && value !== '');
+}
+
+function normalizeRows(lane, data) {
   if (lane === 'oracle') {
     return (Array.isArray(data?.pools) ? data.pools : []).map((pool) => ({
+      key: pool.pool_id || pool.pair,
       asset: pool.pair || pool.pool_id || '—',
       label: pool.flag || '—',
       reason: pool.reason || '—',
       action: pool.divergence_pct == null ? '—' : `${pool.divergence_pct}% divergence`,
+      raw: pool,
     }));
   }
   const items = Array.isArray(data) ? data : (data?.verdicts ?? []);
   return items.map((verdict) => ({
+    key: verdict.id || verdict.asset,
     asset: shortAsset(verdict.readings?.symbol || verdict.asset || verdict.id),
     label: verdict.label || '—',
     reason: verdict.reason || '—',
     action: formatAction(verdict.action),
+    raw: verdict,
   }));
 }
 
-async function loadLane(lane) {
-  const config = LANES[lane];
-  for (const button of document.querySelectorAll('[data-lane]')) {
-    button.setAttribute('aria-pressed', String(button.dataset.lane === lane));
+async function fetchLaneRows(lane) {
+  const response = await fetch(`${LANES[lane].url}?risk=${laneState.risk}`);
+  if (!response.ok) throw new Error(String(response.status));
+  const data = await response.json();
+  laneState.cache[lane] = { data, rows: normalizeRows(lane, data) };
+  laneState.fetchedAt[lane] = Date.now();
+  return laneState.cache[lane];
+}
+
+function renderLaneList(lane, changedKeys = new Set()) {
+  const list = byId('lane-list');
+  const { rows } = laneState.cache[lane];
+  list.replaceChildren(...rows.slice(0, 60).map((row) => {
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.className = changedKeys.has(row.key) ? 'lane-item pulse' : 'lane-item';
+    button.setAttribute('aria-pressed', String(laneState.selected[lane] === row.key));
+    const name = document.createElement('span');
+    name.className = 'lane-item-asset';
+    name.textContent = row.asset;
+    const badge = document.createElement('span');
+    badge.className = 'verdict-badge';
+    badge.dataset.label = row.label;
+    badge.textContent = row.label;
+    button.append(name, badge);
+    button.addEventListener('click', () => selectLaneRow(lane, row.key));
+    return button;
+  }));
+}
+
+function renderLaneDetail(lane, row) {
+  const el = byId('lane-detail');
+  el.replaceChildren();
+  const header = document.createElement('div');
+  header.className = 'pool-header';
+  const left = document.createElement('div');
+  const code = document.createElement('p');
+  code.className = 'code';
+  code.textContent = shortAsset(row.raw.id || row.raw.pool_id || row.asset);
+  const title = document.createElement('h2');
+  title.textContent = row.asset;
+  left.append(code, title);
+  const badge = document.createElement('span');
+  badge.className = 'verdict-badge';
+  badge.dataset.label = row.label;
+  badge.textContent = row.label;
+  header.append(left, badge);
+  const reason = document.createElement('p');
+  reason.className = 'reason';
+  reason.textContent = row.reason;
+  el.append(header, reason);
+
+  const stats = statsFor(lane, row.raw);
+  if (stats.length) {
+    const tiles = document.createElement('div');
+    tiles.className = 'stat-tiles';
+    for (const [label, value] of stats) {
+      const tile = document.createElement('div');
+      tile.className = 'stat-tile';
+      const dt = document.createElement('span');
+      dt.textContent = label;
+      const dd = document.createElement('strong');
+      dd.textContent = String(value);
+      tile.append(dt, dd);
+      tiles.append(tile);
+    }
+    el.append(tiles);
   }
-  const rowsEl = document.getElementById('lane-rows');
-  const banner = document.getElementById('lane-banner');
-  const laneStatus = document.getElementById('lane-status');
+
+  if (row.raw.action && typeof row.raw.action === 'object') {
+    const pre = document.createElement('pre');
+    pre.className = 'action-json';
+    pre.textContent = JSON.stringify(row.raw.action, null, 2).slice(0, 900);
+    el.append(pre);
+  }
+
+  const venue = venueUrlFor(lane, row.raw);
+  if (venue) {
+    const link = document.createElement('a');
+    link.className = 'venue-link';
+    link.href = venue;
+    link.target = '_blank';
+    link.rel = 'noopener';
+    link.textContent = 'Open venue ↗';
+    el.append(link);
+  }
+
+  const endpoint = lane === 'meme' ? '/v1/meme/full' : lane === 'price' ? '/v1/price/full' : LANES[lane].url;
+  const snippet = document.createElement('div');
+  snippet.className = 'command lane-snippet';
+  const snippetCode = document.createElement('code');
+  snippetCode.textContent = `GET ${endpoint}${lane === 'eth' || lane === 'oracle' ? ' (free summary)' : ' (paid x402)'}`;
+  const copyBtn = document.createElement('button');
+  copyBtn.type = 'button';
+  copyBtn.textContent = 'Copy';
+  copyBtn.addEventListener('click', async () => {
+    try {
+      await navigator.clipboard.writeText(`curl -i '${new URL(endpoint, window.location.origin).href}'`);
+      copyBtn.textContent = 'Copied';
+      setTimeout(() => { copyBtn.textContent = 'Copy'; }, 1500);
+    } catch { copyBtn.textContent = 'Select'; }
+  });
+  snippet.append(snippetCode, copyBtn);
+  el.append(snippet);
+}
+
+function selectLaneRow(lane, key) {
+  laneState.selected[lane] = key;
+  const { rows } = laneState.cache[lane] || { rows: [] };
+  const row = rows.find((entry) => entry.key === key);
+  if (!row) return;
+  for (const button of byId('lane-list').querySelectorAll('button')) {
+    button.setAttribute('aria-pressed', String(button.textContent.includes(row.asset)));
+  }
+  renderLaneList(lane);
+  renderLaneDetail(lane, row);
+}
+
+async function showLaneScreen(lane) {
+  laneState.screen = lane;
+  byId('screen-routes').hidden = true;
+  byId('screen-lane').hidden = false;
+  byId('lane-title').textContent = LANES[lane].title;
+  const banner = byId('lane-banner');
   banner.hidden = true;
-  rowsEl.replaceChildren();
-  laneStatus.textContent = 'Loading lane…';
+  byId('lane-status').textContent = 'Loading lane…';
   try {
-    const response = await fetch(config.url);
-    if (!response.ok) throw new Error(String(response.status));
-    const data = await response.json();
-    const rows = laneRowsFor(lane, data);
-    rowsEl.replaceChildren(...rows.slice(0, 50).map((row) => {
-      const tr = document.createElement('tr');
-      const assetCell = document.createElement('td');
-      assetCell.textContent = row.asset;
-      const labelCell = document.createElement('td');
-      const badge = document.createElement('span');
-      badge.className = 'verdict-badge';
-      badge.dataset.label = row.label;
-      badge.textContent = row.label;
-      labelCell.append(badge);
-      const reasonCell = document.createElement('td');
-      reasonCell.textContent = row.reason;
-      reasonCell.title = row.reason;
-      const actionCell = document.createElement('td');
-      actionCell.textContent = row.action;
-      tr.append(assetCell, labelCell, reasonCell, actionCell);
-      return tr;
-    }));
-    const qualifies = rows.some((row) => config.qualifies.includes(row.label));
+    const { data, rows } = await fetchLaneRows(lane);
+    renderLaneList(lane);
+    const selected = rows.find((row) => row.key === laneState.selected[lane]) || rows[0];
+    if (selected) {
+      laneState.selected[lane] = selected.key;
+      renderLaneList(lane);
+      renderLaneDetail(lane, selected);
+    }
+    const qualifies = rows.some((row) => LANES[lane].qualifies.includes(row.label));
     if (!qualifies) {
       const closest = rows.filter((row) => row.label === 'WAIT').slice(0, 3);
       banner.hidden = false;
@@ -234,14 +388,169 @@ async function loadLane(lane) {
         ? `NOTHING_QUALIFIES on the ${lane} lane right now. Closest WAITs: ${closest.map((row) => `${row.asset} — ${row.reason}`).join(' · ')}`
         : `NOTHING_QUALIFIES on the ${lane} lane right now.`;
     }
-    const generated = data?.generated_at ? ` Generated ${data.generated_at}.` : '';
-    laneStatus.textContent = `${rows.length} verdicts on the ${lane} lane.${generated}`;
+    byId('lane-status').textContent = `${rows.length} verdicts · profile: ${laneState.risk}${data?.generated_at ? ` · generated ${data.generated_at}` : ''}`;
+    tickLaneClock();
   } catch {
-    laneStatus.textContent = `Lane unavailable right now (file not synced yet). The Hedera routes lane above is unaffected.`;
+    byId('lane-status').textContent = 'Lane unavailable right now (file not synced yet).';
+    byId('lane-detail').replaceChildren();
   }
 }
 
-for (const button of document.querySelectorAll('[data-lane]')) {
-  button.addEventListener('click', () => loadLane(button.dataset.lane));
+function showRoutesScreen() {
+  laneState.screen = 'routes';
+  byId('screen-routes').hidden = false;
+  byId('screen-lane').hidden = true;
 }
-loadLane('eth');
+
+async function loadAllRoutes() {
+  try {
+    const response = await fetch(`/v1/routes?risk=${laneState.risk}`);
+    if (!response.ok) throw new Error(String(response.status));
+    const data = await response.json();
+    text('routes-count', `${data.count} routes · ${data.profile}`);
+    const venueForRoute = (route) => {
+      if (route.poolId) return `https://www.saucerswap.finance/pool/${route.poolId}`;
+      if (route.id === 'stader-hbarx') return 'https://hashscan.io/mainnet/contract/0.0.1412503';
+      if (route.id === 'native-hbar-staking') return 'https://hashscan.io/mainnet/contract/0.0.800';
+      return null;
+    };
+    byId('routes-rows').replaceChildren(...data.routes.map((route) => {
+      const tr = document.createElement('tr');
+      const assetCell = document.createElement('td');
+      assetCell.textContent = route.asset;
+      const labelCell = document.createElement('td');
+      const badge = document.createElement('span');
+      badge.className = 'verdict-badge';
+      badge.dataset.label = route.label;
+      badge.textContent = route.label;
+      labelCell.append(badge);
+      const reasonCell = document.createElement('td');
+      reasonCell.textContent = route.reason || '—';
+      reasonCell.title = route.reason || '';
+      const aprCell = document.createElement('td');
+      aprCell.textContent = route.apr30 != null ? `${route.apr30.toFixed(2)}%` : '—';
+      const venueCell = document.createElement('td');
+      const venue = venueForRoute(route);
+      if (venue) {
+        const link = document.createElement('a');
+        link.href = venue;
+        link.target = '_blank';
+        link.rel = 'noopener';
+        link.textContent = 'Open ↗';
+        venueCell.append(link);
+      } else {
+        venueCell.textContent = '—';
+      }
+      tr.append(assetCell, labelCell, reasonCell, aprCell, venueCell);
+      return tr;
+    }));
+  } catch {
+    text('routes-count', 'unavailable');
+  }
+}
+
+async function reloadPools() {
+  try {
+    const response = await fetch(`/v1/pools?risk=${laneState.risk}`);
+    if (!response.ok) return;
+    const { pools, offer } = await response.json();
+    const list = byId('pool-list');
+    list.replaceChildren(...pools.map((pool) => makePoolButton(pool, offer)));
+    text('pool-count', String(pools.length));
+    if (pools[0]) showPool(pools[0], offer);
+    const topPool = pools.find((pool) => pool.verdict === 'TOP_PICK') || pools[0];
+    if (topPool) {
+      text('kpi-top-value', topPool.pair);
+      text('kpi-top-sub', `${topPool.verdict} · ${topPool.apr30 != null ? `${topPool.apr30.toFixed(1)}% net APR (30d)` : '—'}`);
+    }
+    text('kpi-routes-value', String(pools.length));
+  } catch { /* keep current list */ }
+}
+
+function tickLaneClock() {
+  const lane = laneState.screen;
+  const el = document.getElementById('lane-updated');
+  if (!el || lane === 'routes') return;
+  const fetchedAt = laneState.fetchedAt[lane];
+  if (!fetchedAt) { el.textContent = ''; return; }
+  const ageSec = Math.max(0, Math.floor((Date.now() - fetchedAt) / 1000));
+  const period = LANES[lane].period;
+  const remain = period - (ageSec % period);
+  const mm = Math.floor(remain / 60);
+  const ss = String(remain % 60).padStart(2, '0');
+  el.textContent = ageSec > period * 1.5
+    ? `updated ${ageSec}s ago · refresh overdue`
+    : `updated ${ageSec}s ago · next refresh in ${mm}:${ss}`;
+}
+
+setInterval(tickLaneClock, 1000);
+setInterval(async () => {
+  const lane = laneState.screen;
+  if (lane === 'routes') return;
+  const before = new Map((laneState.cache[lane]?.rows ?? []).map((row) => [row.key, row.label]));
+  try {
+    const { rows } = await fetchLaneRows(lane);
+    const changed = new Set(rows.filter((row) => before.has(row.key) && before.get(row.key) !== row.label).map((row) => row.key));
+    renderLaneList(lane, changed);
+    const selected = rows.find((row) => row.key === laneState.selected[lane]);
+    if (selected && changed.has(selected.key)) renderLaneDetail(lane, selected);
+    tickLaneClock();
+  } catch { /* keep stale rows visible */ }
+}, 60000);
+
+let lastFeedSeq = 0;
+async function pollFeed() {
+  if (!ledgerTopicId) return;
+  try {
+    const response = await fetch(`https://testnet.mirrornode.hedera.com/api/v1/topics/${ledgerTopicId}/messages?limit=20&order=desc`);
+    if (!response.ok) return;
+    const { messages } = await response.json();
+    const events = (messages ?? []).map((message) => {
+      try {
+        const bytes = Uint8Array.from(atob(message.message), (c) => c.charCodeAt(0));
+        return { sequence: Number(message.sequence_number), ...JSON.parse(new TextDecoder().decode(bytes)) };
+      } catch { return null; }
+    }).filter(Boolean);
+    const maxSeq = events.reduce((max, e) => Math.max(max, e.sequence), 0);
+    if (!lastFeedSeq) { lastFeedSeq = maxSeq; return; }
+    const fresh = events.filter((e) => e.sequence > lastFeedSeq).sort((a, b) => a.sequence - b.sequence);
+    if (!fresh.length) return;
+    lastFeedSeq = maxSeq;
+    const list = byId('books-list');
+    for (const event of fresh) {
+      const item = document.createElement('li');
+      item.className = 'feed-in';
+      const details = event.details ?? {};
+      const label = details.status ?? details.kind ?? details.verdict ?? '';
+      item.textContent = `#${event.sequence} ${event.type}${label ? ` · ${label}` : ''}${details.poolId ? ` · ${details.poolId}` : ''}`;
+      list.prepend(item);
+    }
+    while (list.children.length > 12) list.lastElementChild.remove();
+  } catch { /* feed is best-effort */ }
+}
+setInterval(pollFeed, 20000);
+
+for (const button of document.querySelectorAll('[data-screen]')) {
+  button.addEventListener('click', () => {
+    for (const candidate of document.querySelectorAll('[data-screen]')) {
+      candidate.setAttribute('aria-pressed', String(candidate === button));
+    }
+    if (button.dataset.screen === 'routes') showRoutesScreen();
+    else showLaneScreen(button.dataset.screen);
+  });
+}
+
+for (const button of document.querySelectorAll('[data-risk]')) {
+  button.addEventListener('click', async () => {
+    laneState.risk = button.dataset.risk;
+    for (const candidate of document.querySelectorAll('[data-risk]')) {
+      candidate.setAttribute('aria-pressed', String(candidate === button));
+    }
+    laneState.cache = {};
+    await reloadPools();
+    await loadAllRoutes();
+    if (laneState.screen !== 'routes') await showLaneScreen(laneState.screen);
+  });
+}
+
+loadAllRoutes();
