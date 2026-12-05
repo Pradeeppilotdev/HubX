@@ -6,13 +6,15 @@ USDC = "0xa0b86991c6218b36c1d19d4a2e9eb0ce3606eb48"
 USDT = "0xdac17f958d2ee523a2206206994597c13d831ec7"
 DAI = "0x6b175474e89094c44da98b954eedeac495271d0f"
 APPROVED_QUOTES = [WETH, USDC, USDT, DAI]          # spec: WETH first, then USDC/USDT/DAI
+NATIVE = "0x" + "0" * 40                           # Uniswap v4 native ETH currency (priced as WETH)
+V4_QUOTES = [NATIVE] + APPROVED_QUOTES
 
 VENUES = {   # approved factories only
     "uni_v2": {"factory": "0x5c69bee701ef814a2b6a3edd4b1652cb9cc5aa6f", "fees": [None]},
     "uni_v3": {"factory": "0x1f98431c8ad98523631ae4a59f267346ea31f984", "fees": [100, 500, 3000, 10000]},
     "pcs_v3": {"factory": "0x0bfbcf9fa4f9c56b0f40a671ad40e0805a091865", "fees": [100, 500, 2500, 10000]},
 }
-PROTO_OF = {"uni_v2": "v2", "uni_v3": "v3", "pcs_v3": "pcs_v3"}   # value stored in pool_epochs.protocol
+PROTO_OF = {"uni_v2": "v2", "uni_v3": "v3", "pcs_v3": "pcs_v3", "uni_v4": "v4"}   # value stored in pool_epochs.protocol
 
 SEL = {
     "getPair": "0xe6a43905", "getPool": "0x1698ee82", "balanceOf": "0x70a08231", "decimals": "0x313ce567",
@@ -73,11 +75,15 @@ def _dec_agg3(res):
     return out
 
 
+ROTATIONS = [["publicnode", "tenderly", "blockpi", "drpc"], ["tenderly", "publicnode", "blockpi", "drpc"]]
+
+
 def multicall(calls, chunk=400, block="latest"):
     """calls: [(to, calldata)] -> [(ok, returndata_hex)] in order."""
     out = []
-    for i in range(0, len(calls), chunk):
-        res, _ = rpc("eth_call", [{"to": MULTICALL3, "data": _enc_agg3(calls[i:i + chunk])}, block])
+    for n, i in enumerate(range(0, len(calls), chunk)):
+        order = ROTATIONS[n % len(ROTATIONS)]          # spread big batches over two endpoints' budgets
+        res, _ = rpc("eth_call", [{"to": MULTICALL3, "data": _enc_agg3(calls[i:i + chunk])}, block], order=order)
         out += _dec_agg3(res)
     return out
 
@@ -111,9 +117,16 @@ def token_meta(tokens):
     return {t: {"decimals": u(res[2 * i]), "symbol": decode_symbol(res[2 * i + 1])} for i, t in enumerate(tokens)}
 
 
-def pool_state(pools):
+def pool_state(pools, conn=None):
     """pools: list of dicts with pool, protocol, token, quote, token_is0, token_decimals, quote_decimals.
-    Returns {pool: {price_quote, token_bal, quote_bal}} from slot0/getReserves + balanceOf (live chain state)."""
+    Returns {pool: {price_quote, token_bal, quote_bal}} from slot0/getReserves + balanceOf (live chain state).
+    Uniswap v4 pools (singleton PoolManager) are handled by v4.pool_state."""
+    v4p = [p for p in pools if p["protocol"] == "v4"]
+    pools = [p for p in pools if p["protocol"] != "v4"]
+    v4out = {}
+    if v4p:
+        import v4
+        v4out = v4.pool_state(v4p, conn)
     calls = []
     for p in pools:
         calls.append((p["pool"], SEL["getReserves"] if p["protocol"] == "v2" else SEL["slot0"]))
@@ -139,6 +152,7 @@ def pool_state(pools):
         out[p["pool"]] = {"price_quote": price,
                           "token_bal": tb / 10 ** td if tb is not None else None,
                           "quote_bal": qb / 10 ** qd if qb is not None else None}
+    out.update(v4out)
     return out
 
 
@@ -146,7 +160,7 @@ def quote_usd_now(conn, quote):
     """USD price of a quote asset: stables $1 (documented), WETH from Hyperliquid ETH mark (fresh <15 min)."""
     if quote in STABLES:
         return 1.0
-    if quote == WETH:
+    if quote in (WETH, NATIVE):
         r = conn.execute("SELECT v FROM kv WHERE k='hl_eth_usd' AND ts > strftime('%Y-%m-%dT%H:%M:%fZ','now','-15 minutes')").fetchone()
         if r:
             return float(r["v"])

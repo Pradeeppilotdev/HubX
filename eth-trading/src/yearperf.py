@@ -1,4 +1,5 @@
-"""YEAR PERFORMANCE: tokenDayData for the last 365 days per top-20 token; 7d/30d/90d/1y/YTD returns."""
+"""YEAR PERFORMANCE: tokenDayData for the last 365 days per tracked token; 7d/30d/90d/1y/YTD returns.
+PancakeSwap- and Uniswap v4-pool tokens use the Uniswap v3 token entity (token-level daily price)."""
 import logging, time
 from datetime import datetime, timezone
 from common import graph, now_iso, record_error

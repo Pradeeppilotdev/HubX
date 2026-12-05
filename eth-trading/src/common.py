@@ -188,10 +188,10 @@ def _rpc1(name, method, params, retries=3):
     return res["result"]
 
 
-def rpc(method, params, archive=False):
+def rpc(method, params, archive=False, order=None):
     """Try each free public RPC in turn (own budget each). archive=True: historical read -> archive-capable first."""
     errs = []
-    for name in (ARCHIVE_ORDER if archive else HEAD_ORDER):
+    for name in (order or (ARCHIVE_ORDER if archive else HEAD_ORDER)):
         try:
             return _rpc1(name, method, params), "rpc:" + name
         except SourceError as e:

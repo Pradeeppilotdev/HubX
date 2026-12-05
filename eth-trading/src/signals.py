@@ -3,7 +3,7 @@ Writes out/verdicts.json and out/leaderboards.json, logs every label change to v
 import json, logging, math, os, statistics, time
 from datetime import datetime, timezone
 from common import ROOT, kv_get, now_iso, record_error
-import readings
+import readings, sizing, v4
 
 log = logging.getLogger("signals")
 OUT = os.path.join(ROOT, "out")
@@ -126,13 +126,17 @@ def verdict(token, sym, kind, r, dv, wake_st, trust, now):
 
 
 def trust_check(conn, ep, sec, L, now):
-    """UNTRUSTED: liquidity < $100k, > 25% liquidity pulled in 24h, epoch changed in last 24h, or security not PASS."""
+    """Trust = security (GoPlus) + pool authority + pool stability. Pool size is NOT a trust criterion (thin pools get a
+    warning and a size limit instead). UNTRUSTED: v4 pool with an unknown custom hook, liquidity unreadable, > 25% of
+    liquidity pulled in 24h (or a removal of unknown size), epoch changed in last 24h, or security not PASS."""
+    if ep["protocol"] == "v4" and v4.is_hooked(ep.get("hooks")):
+        return f"custom hook {ep['hooks']} (unknown hook logic; pool authority not established)"
     if L is None:
         return "liquidity UNRESOLVED (no on-chain reserve reading)"
-    if L < 100_000:
-        return f"liquidity ${L:,.0f} < $100k"
     rows = conn.execute("SELECT kind, usd_value, block_ts FROM lp_events WHERE epoch_id=? AND block_ts >= ?",
                         (ep["epoch_id"], now - 86400)).fetchall()
+    if any(r["kind"] == "burn" and r["usd_value"] is None for r in rows):
+        return "liquidity removal of UNRESOLVED size in last 24h"
     removed = sum(r["usd_value"] or 0 for r in rows if r["kind"] == "burn")
     added = sum(r["usd_value"] or 0 for r in rows if r["kind"] == "mint")
     pulled = max(0.0, removed - added)
@@ -218,9 +222,21 @@ def _write(path, obj):
 def run(conn):
     now = int(time.time())
     ts = now_iso()
-    rows = conn.execute("""SELECT p.token, p.symbol, p.kind, p.group_name, p.status, p.lane, e.* FROM pot p
+    rows = conn.execute("""SELECT p.token, p.symbol, p.kind, p.group_name, p.status, p.lane, e.*,
+                                  COALESCE(v.fee, vp.fee_tier) AS fee, v.tick_spacing, v.hooks FROM pot p
                            JOIN pool_epochs e ON e.epoch_id = p.epoch_id
+                           LEFT JOIN venue_pools vp ON vp.pool = e.pool
+                           LEFT JOIN v4_pools v ON v.pool_id = e.pool
                            WHERE p.status IN ('active','untrusted') AND e.end_ts IS NULL""").fetchall()
+    # thin pools: latest on-chain liquidity (last 15 min) under sizing.THIN_USD -> quote the 2% impact size
+    latest_L = {r[0]: r[1] for r in conn.execute("""SELECT epoch_id, liq_usd FROM price_obs o WHERE obs_ts=(SELECT max(obs_ts)
+                FROM price_obs WHERE epoch_id=o.epoch_id) AND obs_ts >= ?""", (now - 900,))}
+    thin_eps = [dict(r) for r in rows if latest_L.get(r["epoch_id"]) is not None and latest_L[r["epoch_id"]] < sizing.THIN_USD]
+    try:
+        sizes = sizing.compute(conn, thin_eps)
+    except Exception as e:
+        record_error(conn, "signals", "sizing", e)
+        sizes = {}
     secs = {r["token"]: dict(r) for r in conn.execute("SELECT * FROM security_cache")}
     perf = {r["token"]: dict(r) for r in conn.execute(
         "SELECT * FROM token_perf WHERE asof_date=(SELECT max(asof_date) FROM token_perf)")}
@@ -240,12 +256,21 @@ def run(conn):
         wst, wpromo = wake_state(conn, ep["epoch_id"], r["wake"], now) if r.get("wake") else ("WATCHING", None)
         dv = derivs_rules(conn, t, now)
         if ep["kind"] == "major":
-            trust = None if (L or 0) >= 100_000 else trust_check(conn, ep, {"status": "PASS"}, L, now)
+            trust = trust_check(conn, ep, {"status": "PASS"}, L, now)
         else:
             trust = trust_check(conn, ep, secs.get(t), L, now)
         if ep["status"] == "untrusted":
             trust = trust or "removed from pot for diagnosis"
         label, reason = verdict(t, sym, ep["kind"], r, dv, wst, trust, now)
+        Lt = latest_L.get(ep["epoch_id"])
+        thin = None
+        if Lt is not None and Lt < sizing.THIN_USD:
+            s = sizes.get(ep["epoch_id"]) or {"status": "UNRESOLVED", "why": "quote not available this cycle"}
+            thin = {"thin": True, "liquidity_usd": Lt, "max_buy_usd_2pct": s.get("max_buy_usd_2pct"),
+                    "status": s.get("status"), "basis": s.get("basis") or s.get("why"), "ladder": s.get("ladder"),
+                    "note": s.get("note"), "quoted_at": iso(s["ts"]) if s.get("ts") else None,
+                    "warning": sizing.warning(Lt, s)}
+            reason = f"{reason}; {thin['warning']}"
         action, action_status = action_for(label)
         price = next((o for o in [conn.execute("SELECT price_usd FROM price_obs WHERE epoch_id=? ORDER BY obs_ts DESC LIMIT 1",
                                                (ep["epoch_id"],)).fetchone()] if o), None)
@@ -254,7 +279,11 @@ def run(conn):
         rd["wake"] = dict(rd.get("wake") or {}, state=wst, promoted_at=iso(wpromo) if wpromo else None)
         rd["derivatives"] = dv if dv else {"status": "NO_PERP"}
         rd["trust"] = {"untrusted_reason": trust, "security": (secs.get(t) or {}).get("status", "UNRESOLVED")
-                       if ep["kind"] == "pot" else "major (benchmark)", "liquidity_usd": L}
+                       if ep["kind"] == "pot" else "major (benchmark)", "liquidity_usd": L,
+                       "pool_authority": "uni_v4 PoolManager (PoolId verified from key)" if ep["protocol"] == "v4"
+                       else f"{ep['protocol']} approved factory",
+                       "custom_hook": ep.get("hooks") if v4.is_hooked(ep.get("hooks")) else None}
+        rd["thin_pool"] = thin or {"thin": False, "liquidity_usd": Lt}
         rd["pool"] = {"pool": ep["pool"], "venue": ep["protocol"], "quote": ep["quote_symbol"], "epoch_id": ep["epoch_id"]}
         rd["price_usd"] = price
         rd["market_cap"] = {"value": M, "source": "gmgn", "observed_at": iso(M_ts) if M_ts else None}
