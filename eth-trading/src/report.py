@@ -25,7 +25,7 @@ V = load("verdicts.json") or {"verdicts": [], "board": None}
 LB = load("leaderboards.json") or {}
 L = []
 w = L.append
-w("# eth-trading — Step 2: pot discovery + signals\n")
+w("# eth-trading — pot discovery + signals (Uniswap v2/v3/v4, PancakeSwap v3)\n")
 w(f"Generated {datetime.now(timezone.utc):%Y-%m-%d %H:%M} UTC from `data/eth.db` ({os.path.getsize(DB_PATH) / 1e6:.1f} MB) "
   f"and `out/`. Ethereum mainnet, read-only, no wallets. Verdicts refresh every 2 minutes in `out/verdicts.json`.\n")
 
@@ -42,7 +42,9 @@ if run:
       f"top 100 each, filter `{run['filters']}`), giving **{run['tokens']} unique tokens** with full provenance in `gmgn_obs`. "
       "GMGN only nominates tokens. Each pool is proven on-chain through the approved factories "
       "(Uniswap v2, Uniswap v3 at 100/500/3000/10000, PancakeSwap v3 at 100/500/2500/10000) against WETH, USDC, USDT and DAI, "
-      "with `factory()` and `token0()` checked on the pool itself.")
+      "with `factory()` and `token0()` checked on the pool itself. Uniswap v4 pools come from the singleton PoolManager's "
+      "`Initialize` events (native ETH also counts as a quote): the PoolId must hash from its own key "
+      "(currency0, currency1, fee, tickSpacing, hooks) and the canonical StateView must return live state for it.")
     venues = q("""SELECT e.protocol, count(*) FROM pot p JOIN pool_epochs e USING(epoch_id) WHERE p.kind='pot' AND p.status='active' GROUP BY 1""")
     w("- **Authoritative pools by venue:** " + ", ".join(f"{r[0]} {r[1]}" for r in venues) + ".")
     lanes = q("SELECT lane, count(*) FROM pot WHERE kind='pot' AND status='active' GROUP BY 1")
@@ -52,6 +54,15 @@ if run:
     sec = dict(q("SELECT status, count(*) FROM security_cache GROUP BY 1"))
     w(f"- **GoPlus security** (12h cache): PASS {sec.get('PASS', 0)}, FAIL {sec.get('FAIL', 0)}, UNRESOLVED {sec.get('UNRESOLVED', 0)}. "
       "An UNRESOLVED token can sit in the pot, but its verdict is UNTRUSTED until GoPlus answers.")
+    n_idx = one("SELECT count(*) FROM v4_pools")
+    n_hook = one("SELECT count(*) FROM v4_pools WHERE hooks != '0x' || substr('0000000000000000000000000000000000000000', 1, 40)")
+    v4_pot = q("""SELECT v.hooks FROM pot p JOIN pool_epochs e USING(epoch_id) JOIN v4_pools v ON v.pool_id = e.pool
+                  WHERE p.status='active'""")
+    hooked = sum(1 for r in v4_pot if int(r[0], 16))
+    w(f"- **Uniswap v4:** {n_idx:,} indexed pools with an approved quote side ({n_hook:,} with a hook). In the pot, "
+      f"{len(v4_pot)} tokens use a v4 authoritative pool, {hooked} of them with a custom hook. A hooked pool is chosen "
+      "only when the token has no usable hook-free pool, and its verdict is UNTRUSTED (\"custom hook\"): hook code is "
+      "unknown, so it fails closed.")
     peg = conn.execute("SELECT v FROM kv WHERE k='pegged_grouped'").fetchone()
     peg = json.loads(peg[0]) if peg else {}
     w(f"- **Majors (benchmarks, outside the count):** " + ", ".join(
@@ -107,6 +118,21 @@ for v in sorted(vs, key=lambda v: (order.get(v["label"], 9), v["readings"]["lane
       f"{f2(g('pace_ignition'))} | {f2(g('buy_juice'))} | {f2(g('liquidity_deep_check'))} | "
       f"{(dv.get('1h') or {}).get('state', '—') if dv.get('status') == 'OK' else dv.get('status', '—')} | "
       f"{(dv.get('funding') or {}).get('state', '—') if dv.get('status') == 'OK' else '—'} |")
+w("\nTrust is security (GoPlus) + pool authority (approved factory, or verified v4 PoolId without a custom hook) + pool "
+  "stability (no > 25% net liquidity pull in 24h, no pool change in 24h). Pool size is not a trust criterion.\n")
+thin = [v for v in vs if (v["readings"].get("thin_pool") or {}).get("thin")]
+w(f"### Thin pools ({len(thin)})\n")
+w("Pools under $100k keep their normal verdict and get a warning with the largest buy that keeps estimated price impact "
+  "under 2%. The size comes from on-chain quotes of the pool itself (V2 router, QuoterV2, PancakeSwap QuoterV2, V4Quoter) "
+  "for a ladder from $5 to $20k, measured against a $1 quote so the pool fee cancels out. It's refreshed every 10 minutes.\n")
+if thin:
+    w("| Token | Label | Venue | Pool liquidity | Max buy (< 2% impact) | Basis |")
+    w("|---|---|---|---|---|---|")
+    for v in sorted(thin, key=lambda v: v["readings"]["thin_pool"]["liquidity_usd"] or 0):
+        tp = v["readings"]["thin_pool"]
+        w(f"| {v['reason'].split(':')[0]} | {v['label']} | {v['readings']['pool']['venue']} | {money(tp['liquidity_usd'])} | "
+          f"{money(tp['max_buy_usd_2pct']) if tp.get('max_buy_usd_2pct') is not None else 'UNRESOLVED'} | "
+          f"{(tp.get('basis') or '—').split(' (')[0]}{' — ' + tp['note'] if tp.get('note') else ''} |")
 w("\nAction: HOT and COOLING tokens would carry a read-only Uniswap API quote ($1,000 USDC → token). **There's no "
   "`UNISWAP_API_KEY` in the Keychain or in the HQ env files**, so every action is `null` with "
   "`action_status: \"quote unavailable: no API key\"`.\n")

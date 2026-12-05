@@ -184,3 +184,14 @@ CREATE TABLE IF NOT EXISTS verdict_history (
   price_1h REAL, price_6h REAL, price_24h REAL, ret_1h REAL, ret_6h REAL, ret_24h REAL,
   source TEXT NOT NULL, ts TEXT NOT NULL
 );
+
+-- Uniswap v4 pools (PoolManager Initialize events with an approved quote side); id_ok = PoolId hashes from its key
+CREATE TABLE IF NOT EXISTS v4_pools (
+  pool_id TEXT PRIMARY KEY, currency0 TEXT NOT NULL, currency1 TEXT NOT NULL, fee INTEGER NOT NULL, tick_spacing INTEGER NOT NULL,
+  hooks TEXT NOT NULL, created_block INTEGER NOT NULL, tx_hash TEXT, id_ok INTEGER NOT NULL, source TEXT NOT NULL, ts TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS v4_pools_c0 ON v4_pools(currency0);
+CREATE INDEX IF NOT EXISTS v4_pools_c1 ON v4_pools(currency1);
+CREATE TABLE IF NOT EXISTS v4_tickmaps (
+  pool_id TEXT PRIMARY KEY, block INTEGER NOT NULL, ticks TEXT NOT NULL, source TEXT NOT NULL, ts TEXT NOT NULL
+);

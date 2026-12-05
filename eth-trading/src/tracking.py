@@ -4,6 +4,7 @@ Fallback: eth_getLogs over free public RPCs. Durable cursors = (block, log_index
 import logging, time
 from common import CHAIN, STABLES, WBTC, WETH, get_logs, graph, kv_get, kv_set, now_iso, record_error, rpc, SourceError
 from chain import pool_state, quote_usd_now
+import v4
 
 log = logging.getLogger("tracking")
 PAGE = 1000
@@ -20,11 +21,27 @@ TOPICS = {   # topic0 -> (family, kind); family v3 covers Uniswap v3 AND Pancake
     "0xd78ad95fa46c994b6551d0da85fc275fe613ce37657fb8d5e3d130840159d822": ("v2", "swap"),
     "0x4c209b5fc8ad50758f13e2e1088ba56a560dff690a1c6fef26394f4c03821c4f": ("v2", "mint"),
     "0xdccd412f0b1252819cb1fd330b93224ca42612892bb3f4f789976e6d81936496": ("v2", "burn"),
+    v4.T_SWAP: ("v4", "swap"),            # emitted by the PoolManager; topic1 = PoolId; amounts = swapper deltas
+    v4.T_MODIFY: ("v4", "modify"),        # liquidityDelta > 0 -> mint, < 0 -> burn
 }
-FAMILY = {"v2": "v2", "v3": "v3", "pcs_v3": "v3"}     # pool protocol -> event family for Mint/Burn
+FAMILY = {"v2": "v2", "v3": "v3", "pcs_v3": "v3", "v4": "v4"}     # pool protocol -> event family for Mint/Burn
+
+
+def log_kind(l):
+    fam, kind = TOPICS[l["topics"][0]]
+    if kind == "modify":
+        kind = "mint" if _signed(_word(l["data"], 2)) > 0 else "burn"
+    return fam, kind
+
+
+def log_pool(l):
+    a = l["address"].lower()
+    return l["topics"][1] if a == v4.POOL_MANAGER else a
 
 
 def topic_ok(proto, fam, kind):
+    if proto == "v4" or fam == "v4":
+        return proto == fam
     if kind == "swap":
         return fam == proto
     return FAMILY[proto] == fam
@@ -250,15 +267,44 @@ def rpc_cycle(conn, eps):
         lo = head - 7200
     hi = min(head, lo + RPC_MAX_BLOCKS)
     by_pool = {ep["pool"]: ep for ep in eps}
-    logs, used = get_logs(list(by_pool), [list(TOPICS)], lo, hi, archive=(head - lo > 100))
+    plain = [p for p, e in by_pool.items() if e["protocol"] != "v4"]
+    ids4 = [p for p, e in by_pool.items() if e["protocol"] == "v4"]
+    arch = head - lo > 100
+    logs, used = get_logs(plain, [list(TOPICS)], lo, hi, archive=arch) if plain else ([], [])
+    used = set(used)
+    for i in range(0, len(ids4), 20):     # v4: one PoolManager address, pools selected by topic1 = PoolId
+        l4, u4 = get_logs([v4.POOL_MANAGER], [[v4.T_SWAP, v4.T_MODIFY], ids4[i:i + 20]], lo, hi, archive=arch)
+        logs += l4
+        used |= set(u4)
+    used = sorted(used)
     def fresh(l):     # log not yet ingested for its stream
-        fam_kind = TOPICS.get(l["topics"][0])
-        ep_ = by_pool.get(l["address"].lower())
-        if not fam_kind or not ep_ or not topic_ok(ep_["protocol"], *fam_kind):
+        if not l["topics"] or l["topics"][0] not in TOPICS:
             return False
-        c = curs[(ep_["pool"], fam_kind[1])]
+        fam, kind = log_kind(l)
+        ep_ = by_pool.get(log_pool(l))
+        if not ep_ or not topic_ok(ep_["protocol"], fam, kind):
+            return False
+        c = curs[(ep_["pool"], kind)]
         return (int(l["blockNumber"], 16), int(l["logIndex"], 16)) > (c["block"], c["log_index"])
-    logs = [l for l in logs if fresh(l)]
+    logs = sorted([l for l in logs if fresh(l)], key=lambda l: (int(l["blockNumber"], 16), int(l["logIndex"], 16)))
+    # v4 LP amounts need the pool price at the event: the pool's last swap before it, else slot0 at the prior block
+    v4_px, last_sp, need = {}, {}, []
+    for l in logs:
+        if l["topics"][0] == v4.T_SWAP:
+            last_sp[l["topics"][1]] = _word(l["data"], 2)
+        elif l["topics"][0] == v4.T_MODIFY:
+            key = (l["transactionHash"], int(l["logIndex"], 16))
+            if l["topics"][1] in last_sp:
+                v4_px[key] = last_sp[l["topics"][1]]
+            else:
+                need.append((key, l["topics"][1], int(l["blockNumber"], 16) - 1))
+    for key, pid, b in need:
+        try:
+            r, _ = rpc("eth_call", [{"to": v4.STATE_VIEW, "data": v4.S_SLOT0 + pid[2:]}, hex(b)], archive=True)
+            v4_px[key] = _word(r, 0) or None
+        except Exception as e:
+            record_error(conn, "tracking", "v4_lp_price", f"{pid} @{b}: {e}")
+        last_sp[pid] = v4_px.get(key)
     blocks = {}
     for b in sorted({int(l["blockNumber"], 16) for l in logs}):
         blk, _ = rpc("eth_getBlockByNumber", [hex(b), True], archive=(head - b > 100))
@@ -266,12 +312,18 @@ def rpc_cycle(conn, eps):
     src = "+".join(used) or "rpc"
     tok_px = {r[0]: r[1] for r in conn.execute(
         "SELECT epoch_id, price_usd FROM price_obs o WHERE obs_ts=(SELECT max(obs_ts) FROM price_obs WHERE epoch_id=o.epoch_id)")}
+    # a new epoch is backfilled before its first observation: fall back to the pot run's on-chain pool price
+    for ep in eps:
+        if tok_px.get(ep["epoch_id"]) is None:
+            r = conn.execute("SELECT price_usd FROM venue_pools WHERE pool=?", (ep["pool"],)).fetchone()
+            if r and r[0]:
+                tok_px[ep["epoch_id"]] = r[0]
     conn.execute("BEGIN")
     try:
         n = 0
-        for l in sorted(logs, key=lambda l: (int(l["blockNumber"], 16), int(l["logIndex"], 16))):
-            fam, kind = TOPICS[l["topics"][0]]
-            ep = by_pool.get(l["address"].lower())
+        for l in logs:
+            fam, kind = log_kind(l)
+            ep = by_pool.get(log_pool(l))
             if not ep or not topic_ok(ep["protocol"], fam, kind):
                 continue
             cur = curs[(ep["pool"], kind)]
@@ -283,7 +335,26 @@ def rpc_cycle(conn, eps):
             dt, dq = (ep["token_decimals"], ep["quote_decimals"]) if ep["token_is0"] else (ep["quote_decimals"], ep["token_decimals"])
             s0, s1 = 10 ** dt, 10 ** dq      # scale for amount0 / amount1
             qusd = quote_usd(conn, ep["quote_token"])
-            if kind == "swap":
+            if fam == "v4":
+                if kind == "swap":    # swapper deltas -> negate to pool deltas (verified against receipts)
+                    a0, a1 = -_signed(_word(d, 0)) / s0, -_signed(_word(d, 1)) / s1
+                    insert_swap(conn, ep, b, bts, tx, li, norm_swap(ep, a0, a1, None, qusd), _addr(t[2]), None,
+                                origins.get(tx), src)
+                else:
+                    tl, tu, dl = _signed(_word(d, 0)), _signed(_word(d, 1)), _signed(_word(d, 2))
+                    sp = v4_px.get((tx, li))
+                    if sp:
+                        r0, r1 = v4.lp_amounts(dl, tl, tu, sp)
+                        p01 = (sp / 2 ** 96) ** 2 * s0 / s1          # token1 per token0, decimal-adjusted
+                        pq = p01 if ep["token_is0"] else (1 / p01 if p01 else None)
+                        tu_px = pq * qusd if (pq and qusd) else tok_px.get(ep["epoch_id"])   # pool price at the event
+                        n_ = norm_lp(ep, r0 / s0, r1 / s1, None, qusd, tu_px)
+                    else:
+                        n_ = dict(token_amount=None, quote_amount=None, usd_value=None)
+                    insert_lp(conn, ep, kind, b, bts, tx, li, n_, str(abs(dl)), tl, tu, _addr(t[2]), _addr(t[2]), None,
+                              origins.get(tx), src)
+                    v4.mark_dirty(ep["pool"])
+            elif kind == "swap":
                 if fam in ("v3", "pcs_v3"):   # pcs_v3 data = v3 words + protocolFeesToken0/1 (ignored here)
                     a0, a1 = _signed(_word(d, 0)) / s0, _signed(_word(d, 1)) / s1
                 else:
@@ -319,10 +390,10 @@ def rpc_cycle(conn, eps):
 def observe_prices(conn, eps):
     """2-minute observation: live pool price + reserves for every open epoch (one multicall)."""
     head = int(rpc("eth_blockNumber", [])[0], 16)
-    pools = [dict(pool=e["pool"], protocol="v2" if e["protocol"] == "v2" else "v3", token=e["token"],
+    pools = [dict(pool=e["pool"], protocol=e["protocol"] if e["protocol"] in ("v2", "v4") else "v3", token=e["token"],
                   quote=e["quote_token"], token_is0=e["token_is0"], token_decimals=e["token_decimals"],
-                  quote_decimals=e["quote_decimals"]) for e in eps]
-    st = pool_state(pools)
+                  quote_decimals=e["quote_decimals"], tick_spacing=e.get("tick_spacing")) for e in eps]
+    st = pool_state(pools, conn)
     now, ts = int(time.time()), now_iso()
     conn.execute("BEGIN")
     for e in eps:
@@ -334,12 +405,39 @@ def observe_prices(conn, eps):
                                                                and s.get("token_bal") is not None) else None
         conn.execute("INSERT OR REPLACE INTO price_obs VALUES(?,?,?,?,?,?,?,?,?,?)",
                      (e["epoch_id"], now, head, pq, pu, s.get("token_bal"), s.get("quote_bal"), liq,
-                      "rpc:multicall(slot0|getReserves,balanceOf)", ts))
+                      "rpc:StateView(slot0,liquidity,tick map)" if e["protocol"] == "v4"
+                      else "rpc:multicall(slot0|getReserves,balanceOf)", ts))
     conn.execute("COMMIT")
 
 
+def repair_lp_usd(conn):
+    """LP events stored without a USD value (token price unknown at ingestion) get one from the epoch's nearest
+    on-chain price observation within 30 minutes of the event, else the nearest trade's execution price within
+    30 minutes (backfilled events predate the epoch's first observation). Without either they stay NULL."""
+    rows = conn.execute("""SELECT l.rowid AS rid, l.epoch_id, l.block_ts, l.token_amount, l.quote_amount, e.quote_token
+                           FROM lp_events l JOIN pool_epochs e USING(epoch_id)
+                           WHERE l.usd_value IS NULL AND l.token_amount IS NOT NULL AND l.quote_amount IS NOT NULL
+                           AND l.block_ts >= ?""", (int(time.time()) - 86400,)).fetchall()
+    n = 0
+    for r in rows:
+        o = conn.execute("""SELECT price_usd FROM price_obs WHERE epoch_id=? AND price_usd IS NOT NULL AND abs(obs_ts - ?) <= 1800
+                            ORDER BY abs(obs_ts - ?) LIMIT 1""", (r["epoch_id"], r["block_ts"], r["block_ts"])).fetchone()
+        if not o:
+            o = conn.execute("""SELECT exec_price_usd FROM swaps WHERE epoch_id=? AND exec_price_usd IS NOT NULL
+                                AND abs(block_ts - ?) <= 1800 ORDER BY abs(block_ts - ?) LIMIT 1""",
+                             (r["epoch_id"], r["block_ts"], r["block_ts"])).fetchone()
+        qusd = quote_usd(conn, r["quote_token"])
+        if o and qusd:
+            conn.execute("UPDATE lp_events SET usd_value=? WHERE rowid=?",
+                         (r["token_amount"] * o[0] + r["quote_amount"] * qusd, r["rid"]))
+            n += 1
+    if n:
+        log.info("repaired USD value of %d LP events from nearest price observation or trade", n)
+
+
 def run(conn):
-    eps = [dict(r) for r in conn.execute("SELECT * FROM pool_epochs WHERE end_ts IS NULL").fetchall()]
+    eps = [dict(r) for r in conn.execute("""SELECT e.*, v.tick_spacing, v.hooks FROM pool_epochs e
+                                             LEFT JOIN v4_pools v ON v.pool_id = e.pool WHERE e.end_ts IS NULL""").fetchall()]
     if not eps:
         log.warning("no open epochs (pot not built yet)")
         return
@@ -363,11 +461,15 @@ def run(conn):
                         open_gap(conn, get_cursor(conn, f"{kind}:{ep['epoch_id']}", ep), "RPC and subgraph both failed",
                                  "rpc+graph")
         for ep in eps:
-            if ep["protocol"] == "pcs_v3":
+            if ep["protocol"] in ("pcs_v3", "v4"):
                 for kind in KINDS:
                     open_gap(conn, get_cursor(conn, f"{kind}:{ep['epoch_id']}", ep),
-                             "RPC failed; no PancakeSwap subgraph fallback", "rpc")
+                             "RPC failed; no subgraph fallback for this venue", "rpc")
     try:
         observe_prices(conn, eps)
     except Exception as e:
         record_error(conn, "tracking", "observe", e)
+    try:
+        repair_lp_usd(conn)
+    except Exception as e:
+        record_error(conn, "tracking", "lp_repair", e)

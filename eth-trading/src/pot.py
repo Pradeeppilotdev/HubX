@@ -3,9 +3,9 @@ Majors (ETH, BTC, GOLD) are tracked as benchmarks outside the pot; pegged/wrappe
 import json, logging, time
 from collections import defaultdict
 from common import (CHAIN, WETH, WBTC, get_logs, graph, is_stable, kv_get, kv_set, now_iso, record_error, rpc)
-from chain import (APPROVED_QUOTES, PROTO_OF, SEL, T_PAIR_CREATED, T_POOL_CREATED, VENUES, addr_of, multicall,
-                   pad_addr, pad_int, pool_state, quote_usd_now, token_meta, u, word)
-import gmgn, security
+from chain import (APPROVED_QUOTES, NATIVE, PROTO_OF, SEL, T_PAIR_CREATED, T_POOL_CREATED, V4_QUOTES, VENUES, addr_of,
+                   multicall, pad_addr, pad_int, pool_state, quote_usd_now, token_meta, u, word, signed)
+import gmgn, security, v4
 
 log = logging.getLogger("pot")
 
@@ -89,7 +89,8 @@ def resolve_pools(conn, tokens):
         if p["token_decimals"] is None or p["quote_decimals"] is None:
             continue
         pools.append(p)
-    st = pool_state(pools)
+    pools += _v4_candidates(conn, tokens, meta)
+    st = pool_state(pools, conn)
     out = defaultdict(list)
     for p in pools:
         s = st[p["pool"]]
@@ -102,7 +103,41 @@ def resolve_pools(conn, tokens):
     return out, meta
 
 
+V4_PER_TOKEN = 3     # v4 pools per token measured exactly (tick map), chosen by in-range depth
+
+
+def _v4_candidates(conn, tokens, meta):
+    """v4 pools for the tokens: authority = PoolId hashes from its key (index) + live state in the canonical
+    PoolManager. Spam pools are cut cheaply: only the V4_PER_TOKEN deepest by in-range virtual quote depth (USD)
+    get the exact tick-map reserve measurement."""
+    cands = [p for p in v4.pools_for(conn, tokens, V4_QUOTES)
+             if meta.get(p["token"], {}).get("decimals") is not None and meta.get(p["quote"], {}).get("decimals") is not None]
+    if not cands:
+        return []
+    st = v4.state([p["pool"] for p in cands])
+    by_tok = defaultdict(list)
+    for p in cands:
+        s = st.get(p["pool"])
+        qusd = quote_usd_now(conn, p["quote"])
+        if not s or not s["L"] or not qusd:
+            continue
+        depth = v4.virtual_quote_depth(p, s) / 10 ** meta[p["quote"]]["decimals"] * qusd
+        by_tok[p["token"]].append((depth, p))
+    out = []
+    for t, lst in by_tok.items():
+        for _, p in sorted(lst, key=lambda x: -x[0])[:V4_PER_TOKEN]:
+            p.update(venue="uni_v4", protocol="v4", factory=v4.POOL_MANAGER,
+                     custom_hook=v4.is_hooked(p["hooks"]), token_decimals=meta[p["token"]]["decimals"],
+                     quote_decimals=meta[p["quote"]]["decimals"])
+            out.append(p)
+    log.info("v4: %d indexed pools pair with candidates, %d have live liquidity, %d measured", len(cands),
+             sum(len(v) for v in by_tok.values()), len(out))
+    return out
+
+
 def _meta(conn, tokens):
+    conn.execute("INSERT OR IGNORE INTO tokens(address,symbol,name,decimals,source,ts) VALUES(?,?,?,?,?,?)",
+                 (NATIVE, "ETH", "native ether (Uniswap v4 currency 0x0)", 18, "constant", now_iso()))
     have = {r["address"]: {"decimals": r["decimals"], "symbol": r["symbol"]}
             for r in conn.execute("SELECT address, decimals, symbol FROM tokens WHERE decimals IS NOT NULL")}
     need = [t for t in tokens if t not in have]
@@ -170,6 +205,7 @@ def stats_24h(conn, pools, max_pcs=12):
                 if p["pool"] in created:
                     p["created_ts"], p["created_block"] = created[p["pool"]]
                     p["created_source"] = "graph:" + proto
+    _v4_stats(conn, [p for p in pools if p["protocol"] == "v4"], now)
     pcs = sorted([p for p in pools if p["protocol"] == "pcs_v3" and p.get("liq_usd")], key=lambda p: -p["liq_usd"])[:max_pcs]
     if pcs:
         head = int(rpc("eth_blockNumber", [])[0], 16)
@@ -195,6 +231,32 @@ def stats_24h(conn, pools, max_pcs=12):
             by[pid]["stats_source"] = "rpc:getLogs(last_swap_ts~12s/block)"
 
 
+def _v4_stats(conn, pools, now):
+    """v4 24h swap count / volume from PoolManager Swap logs (topic1 = PoolId). Swap amounts are swapper deltas."""
+    if not pools:
+        return
+    head = int(rpc("eth_blockNumber", [])[0], 16)
+    by = {p["pool"]: p for p in pools}
+    for p in pools:
+        p.update(swaps24=0, vol24_usd=0.0, last_swap_ts=None, stats_source="rpc:getLogs:v4(last_swap_ts~12s/block)",
+                 created_source="rpc:PoolManager.Initialize(block)")
+    ids = list(by)
+    last_blk = {}
+    for i in range(0, len(ids), 20):
+        logs, _ = get_logs([v4.POOL_MANAGER], [[v4.T_SWAP], ids[i:i + 20]], head - 7200, head, archive=True)
+        for l in logs:
+            p = by.get(l["topics"][1])
+            if not p:
+                continue
+            p["swaps24"] += 1
+            aq = abs(signed(word(l["data"], 0 if not p["token_is0"] else 1))) / 10 ** p["quote_decimals"]
+            qusd = quote_usd_now(conn, p["quote"])
+            p["vol24_usd"] += aq * qusd if qusd else 0
+            last_blk[p["pool"]] = max(last_blk.get(p["pool"], 0), int(l["blockNumber"], 16))
+    for pid, b in last_blk.items():
+        by[pid]["last_swap_ts"] = now - (head - b) * 12
+
+
 # ---------------- fresh pools (factory creation events) ----------------
 def scan_fresh(conn):
     head = int(rpc("eth_blockNumber", [])[0], 16)
@@ -216,6 +278,11 @@ def scan_fresh(conn):
                      (pool, venue, fac, t0, t1, fee, int(l["blockNumber"], 16), None, l["transactionHash"],
                       "rpc:getLogs:factory", ts))
         n += 1
+    for r in conn.execute("SELECT * FROM v4_pools WHERE created_block > ? AND created_block <= ?", (start, head)).fetchall():
+        conn.execute("INSERT OR IGNORE INTO fresh_pools VALUES(?,?,?,?,?,?,?,?,?,?,?)",
+                     (r["pool_id"], "uni_v4", v4.POOL_MANAGER, r["currency0"], r["currency1"], r["fee"], r["created_block"],
+                      None, r["tx_hash"], "rpc:getLogs:PoolManager.Initialize", ts))
+        n += 1
     kv_set(conn, "fresh_scan_block", head, "rpc")
     log.info("fresh scan: %d new pool-creation events up to block %d", n, head)
 
@@ -235,6 +302,9 @@ def pick_authoritative(pools, current_pool=None):
     usable = [p for p in pools if p.get("liq_usd") and p.get("price_usd") and (p.get("swaps24") or 0) > 0]
     if not usable:
         return None, sorted(pools, key=lambda p: -(p.get("liq_usd") or 0))
+    # fail closed on v4 custom hooks: a hooked pool is authoritative only when no hook-free pool is usable
+    plain = [p for p in usable if not p.get("custom_hook")]
+    usable = plain or usable
     usable.sort(key=lambda p: -p["liq_usd"])
     best = usable[0]
     cur = next((p for p in usable if p["pool"] == current_pool), None)
@@ -306,6 +376,10 @@ def _event(conn, run_id, token, symbol, ev, reason, score, ts):
 def run(conn):
     ts, now = now_iso(), int(time.time())
     run_id = gmgn.run(conn)
+    try:
+        v4.index(conn, V4_QUOTES)
+    except Exception as e:
+        record_error(conn, "pot", "v4_index", e)       # v4 then uses the index as of the last successful run
     try:
         scan_fresh(conn)
     except Exception as e:
