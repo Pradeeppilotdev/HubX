@@ -71,6 +71,21 @@
       </div>
     </div>
 
+    <section class="books" aria-labelledby="books-heading">
+      <div class="books-head">
+        <h2 id="books-heading">Ledger books</h2>
+        <a id="books-topic" href="#" target="_blank" rel="noopener">HCS topic <span aria-hidden="true">↗</span></a>
+      </div>
+      <p class="books-note">Every paid call, agent purchase, and guarded trade is written to this Hedera Consensus Service topic. USDC amounts are aggregated exactly as logged; HBAR network fees are tracked separately.</p>
+      <dl class="metrics">
+        <div><dt>Paid calls</dt><dd id="books-calls">—</dd></div>
+        <div><dt>Revenue (fee_in)</dt><dd id="books-feein">—</dd></div>
+        <div><dt>Net testnet USDC</dt><dd id="books-net">—</dd></div>
+      </dl>
+      <p class="metric-note" id="books-trades">Loading ledger…</p>
+      <ul class="books-list" id="books-list"></ul>
+    </section>
+
     <section class="proof" aria-labelledby="proof-heading">
       <div>
         <h2 id="proof-heading">Verified testnet purchase</h2>

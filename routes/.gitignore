@@ -1,4 +1,7 @@
-# Local market inputs and generated verdicts.
+# Local market inputs stay out; the generated verdict artifact is committed
+# so the hosted desk can serve it without the 150MB backfill input.
 market-backfill-v2.json
-out/
+out/*
+!out/routes.json
+!out/REPORT.md
 .DS_Store

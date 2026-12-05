@@ -135,6 +135,7 @@ export function createDeskApp({ paymentServer, payTo, logLedger, topicId, verdic
       response.json({
         pools,
         offer: { path: VERDICT_PATH, amountAtomic: BRIEF_PRICE_ATOMIC, network: PAYMENT_NETWORK },
+        ledger: { topicId, asset: TESTNET_USDC, network: PAYMENT_NETWORK },
       });
     } catch (error) {
       console.error(`HubX pools: ${error.message}`);

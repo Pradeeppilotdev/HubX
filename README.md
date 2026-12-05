@@ -3,6 +3,14 @@
 HubX is a market desk for agents on Hedera. The first component collects
 SaucerSwap market evidence for the token verdict and liquidity-pool scorers.
 
+Built for **ETHGlobal Agentic Markets** (Dec 3–10, 2026), targeting the
+**Hedera** partner prizes — *Smartest DeFi Agent* and *Most Profitable Agent* —
+with an **ENS** agent-identity integration (see `ENS.md`). The desk sells
+evidence-backed pool verdicts for 0.01 USDC per call over x402; a trader agent
+then *acts* on the verdict it paid for under deterministic guardrails and
+writes every sale, purchase, and trade to a public HCS ledger, so the whole
+loop — earn, spend, decide, execute, reject — is auditable on HashScan.
+
 ## Run the market snapshot
 
 Requires Node.js 22 or newer. The market snapshot uses public read endpoints
@@ -164,7 +172,48 @@ The shared `logLedger(event)` helper supports `call`, `fee_in`, `cost_out`,
 and `trade` events in the shape `{type, ts, details}`. The demo publishes
 payment and asset identifiers in `details`.
 
+### Trader agent: decide, then act
+
+`src/desk/agent.js` closes the loop. The trader agent pays for a verdict
+through the same x402 flow, applies deterministic guardrails, and — only on
+`TOP_PICK`/`SUPPLY` — executes a real SaucerSwap V2 swap on Hedera testnet
+(router `0.0.1414040`, WHBAR/USDC fee-3000 pool `0.0.9283328`). Every step is
+written to the desk HCS topic: `fee_in` (desk revenue), `cost_out` (trader's
+verdict purchase), and `trade` (executed swap or guardrail rejection).
+
+```sh
+npm run desk:agent -- --verdict 0.0.3951117 --dry-run   # decide only, no payment or tx
+npm run desk:agent -- --verdict 0.0.3951117             # pay, decide, execute, log
+npm run desk:agent -- --verdict 0.0.8315114             # AVOID: buys data, refuses to trade
+```
+
+| Guardrail | Rule |
+| --- | --- |
+| Verdict gate | Only `TOP_PICK`/`SUPPLY` may trade; `WAIT`/`AVOID` are logged rejections |
+| Freshness | Verdicts older than 7 days are refused as `stale_verdict` |
+| Size | Requested HBAR must be ≤ min(2 HBAR hard cap, 10% of trader treasury) |
+| Slippage | `amountOutMinimum` derived from live pool `slot0` price, 2% buffer |
+| Books | `fee_in`/`cost_out`/`trade` events aggregate live on the desk page and via the CLI `books` output |
+
+Verified live on testnet, Dec 5, 2026 (topic `0.0.11740064`):
+
+- `TOP_PICK` SAUCE/HBAR V2 → paid 0.01 USDC, executed 0.1 HBAR →
+  0.193762 pool-USDC swap
+  ([tx](https://hashscan.io/testnet/transaction/0.0.11740066-1796453198-588315408),
+  HCS seq 8 `trade EXECUTED`).
+- `AVOID` HBAR/BONZO V2 → paid for the verdict, guardrail refused execution
+  (HCS seq 12 `trade REJECTED`, reason `verdict_avoid`).
+- Desk page "Ledger books" reads the same HCS topic live from the Mirror
+  Node and totals calls, revenue, purchases, and trade outcomes.
+
 ### Host the desk
+
+The repo ships a `Dockerfile` and a Render blueprint (`render.yaml`, free
+plan): create a Render web service from this repo, set `HEDERA_OPERATOR_ID`,
+`HEDERA_OPERATOR_KEY`, and `HEDERA_HCS_TOPIC_ID`, deploy, then set
+`HUBX_PUBLIC_ORIGIN` to the assigned `https://…onrender.com` origin and
+redeploy. The committed `routes/out/routes.json` verdict artifact is all the
+desk needs at runtime — no backfill input is deployed.
 
 Install with `npm ci --ignore-scripts` and start with `npm run desk`. Set
 `HUBX_HOST=0.0.0.0` and let the host supply `PORT`. Set
@@ -188,7 +237,7 @@ testnet buyer account with `npm run desk:buy`.
 | Market data | Public SaucerSwap and Hedera reads. |
 | Ledger cost | The operator paid 708,289 tinybar (0.00708289 test HBAR) to submit the verified HCS receipt. |
 | Paid provider input | Pending. |
-| Independent customer revenue | Pending. The recorded purchase used a builder-controlled test account. |
+| Independent customer revenue | Pending external counterparty purchase. All recorded purchases so far used builder-controlled test accounts; a cross-buy with another Agentic Markets team is being arranged for the submission demo. |
 
 Track provider costs and receipts in their respective currencies. Report net
 USDC after settled provider costs, and report HBAR network fees and hosting

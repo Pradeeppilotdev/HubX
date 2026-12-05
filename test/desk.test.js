@@ -205,6 +205,7 @@ test('paid verdict returns the scored pool and logs its settlement, while missin
       scoredAt: route.ts, windowEnd: null, apr30: null, apr60: null, liquidityUsd: null,
     }],
     offer: { path: '/verdict', amountAtomic: BRIEF_PRICE_ATOMIC, network: PAYMENT_NETWORK },
+    ledger: { topicId: '0.0.601', asset: '0.0.429274', network: PAYMENT_NETWORK },
   });
   const unknown = await fetch(`http://127.0.0.1:${port}/verdict?asset=0.0.42`);
   assert.equal(unknown.status, 404);

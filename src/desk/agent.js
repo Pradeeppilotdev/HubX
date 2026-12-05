@@ -1,0 +1,216 @@
+import { ContractCallQuery, ContractExecuteTransaction, Hbar, TokenAssociateTransaction } from '@hiero-ledger/sdk';
+import { aggregateBooks } from './books.js';
+import { BRIEF_PRICE_ATOMIC, TESTNET_USDC } from './offer.js';
+
+// SaucerSwap V2 on Hedera testnet (bytecode-verified Uniswap V3 SwapRouter).
+// The liquid WHBAR/USDC fee-3000 pool is 0.0.9283328 (USDC here is the
+// SaucerSwap testnet pool token 0.0.5449, distinct from x402 payment USDC).
+export const TESTNET_V2 = {
+  routerId: '0.0.1414040',
+  poolId: '0.0.9283328',
+  whbarId: '0.0.15058',
+  poolUsdcId: '0.0.5449',
+  fee: 3000,
+};
+
+export const GUARDS = {
+  maxTradeHbar: 2,
+  maxTreasuryPct: 10,
+  maxVerdictAgeMs: 7 * 24 * 60 * 60 * 1000,
+  slippageBps: 200,
+};
+
+const EXECUTE_LABELS = new Set(['TOP_PICK', 'SUPPLY']);
+
+/**
+ * Deterministic guardrail decision. The verdict engine decides *whether* a
+ * pool deserves capital; this function decides whether the trader agent may
+ * act on it, and at what maximum size. It never executes anything itself.
+ */
+export function decide({ verdictLabel, verdictAsOf, nowMs = Date.now(), treasuryHbar, requestedHbar, guards = GUARDS }) {
+  const reject = (reason, extra = {}) => ({ action: 'reject', reason, verdictLabel, ...extra });
+  if (!EXECUTE_LABELS.has(verdictLabel)) {
+    return reject(verdictLabel === 'AVOID' ? 'verdict_avoid' : 'verdict_wait');
+  }
+  const asOfMs = Date.parse(verdictAsOf ?? '');
+  if (!Number.isFinite(asOfMs) || nowMs - asOfMs > guards.maxVerdictAgeMs) {
+    return reject('stale_verdict', { verdictAsOf: verdictAsOf ?? null });
+  }
+  if (!(treasuryHbar > 0)) return reject('empty_treasury');
+  const capHbar = Math.min(guards.maxTradeHbar, (treasuryHbar * guards.maxTreasuryPct) / 100);
+  if (!(requestedHbar > 0)) return reject('invalid_size');
+  if (requestedHbar > capHbar) return reject('size_exceeds_guardrail', { requestedHbar, capHbar });
+  return { action: 'trade', reason: 'verdict_supply', verdictLabel, amountHbar: requestedHbar, capHbar };
+}
+
+const word = (hex) => hex.padStart(64, '0');
+const addressWord = (evm) => {
+  if (!/^0x[0-9a-fA-F]{40}$/.test(evm)) throw new Error(`Bad EVM address ${evm}`);
+  return word(evm.slice(2).toLowerCase());
+};
+
+/** ABI-encode SwapRouter.exactInputSingle(tuple) — all-static tuple, no offset. */
+export function encodeExactInputSingle({ tokenInEvm, tokenOutEvm, fee, recipientEvm, deadline, amountIn, amountOutMinimum }) {
+  const data = '414bf389'
+    + addressWord(tokenInEvm)
+    + addressWord(tokenOutEvm)
+    + word(BigInt(fee).toString(16))
+    + addressWord(recipientEvm)
+    + word(BigInt(deadline).toString(16))
+    + word(BigInt(amountIn).toString(16))
+    + word(BigInt(amountOutMinimum).toString(16))
+    + word('0');
+  return Buffer.from(data, 'hex');
+}
+
+export function idToEvm(id) {
+  return `0x${BigInt(id.split('.')[2]).toString(16).padStart(40, '0')}`;
+}
+
+/** sqrtPriceX96 (first slot0 word) -> USD per HBAR for the WHBAR/USDC pool. */
+export function priceUsdPerHbarFromSqrt(sqrtPriceX96) {
+  const sqrt = Number(sqrtPriceX96) / 2 ** 96;
+  const rawPrice = sqrt * sqrt; // WHBAR raw (8dp) per USDC raw (6dp)
+  const price = 100 / rawPrice;
+  if (!Number.isFinite(price) || price <= 0) throw new Error('Invalid pool price from slot0');
+  return price;
+}
+
+async function poolUsdcRaw(mirrorBase, accountId, fetchImpl = fetch) {
+  const response = await fetchImpl(`${mirrorBase}/accounts/${accountId}?transactions=false`);
+  if (!response.ok) throw new Error(`Mirror Node account read failed: HTTP ${response.status}`);
+  const body = await response.json();
+  const token = (body.balance?.tokens ?? []).find((entry) => entry.token_id === TESTNET_V2.poolUsdcId);
+  return { hbarTinybars: BigInt(body.balance?.balance ?? 0), usdcRaw: BigInt(token?.balance ?? 0) };
+}
+
+/**
+ * Execute one guarded HBAR -> pool-USDC swap on SaucerSwap V2 testnet.
+ * `client` must be operated by the buyer account that funds the swap.
+ */
+export async function executeTestnetSwap({
+  client, buyerId, hbarAmount, slippageBps = GUARDS.slippageBps,
+  mirrorBase = 'https://testnet.mirrornode.hedera.com/api/v1', fetchImpl = fetch,
+}) {
+  try {
+    const associate = new TokenAssociateTransaction().setAccountId(buyerId).setTokenIds([TESTNET_V2.poolUsdcId]);
+    await (await associate.execute(client)).getReceipt(client);
+  } catch (error) {
+    if (error.status?.toString() !== 'TOKEN_ALREADY_ASSOCIATED_TO_ACCOUNT') throw error;
+  }
+  const slot0 = await new ContractCallQuery().setContractId(TESTNET_V2.poolId).setGas(100_000).setFunction('slot0').execute(client);
+  const bytes = slot0.asBytes();
+  const sqrtPriceX96 = BigInt(`0x${Buffer.from(bytes.subarray(0, 32)).toString('hex')}`);
+  const priceUsdPerHbar = priceUsdPerHbarFromSqrt(sqrtPriceX96);
+
+  const tinybars = BigInt(Math.round(hbarAmount * 1e8));
+  const expectedUsdcRaw = (tinybars * BigInt(Math.round(priceUsdPerHbar * 1e6))) / 100000000n;
+  const minOut = (expectedUsdcRaw * BigInt(10_000 - slippageBps)) / 10000n;
+  const before = await poolUsdcRaw(mirrorBase, buyerId, fetchImpl);
+
+  const calldata = encodeExactInputSingle({
+    tokenInEvm: idToEvm(TESTNET_V2.whbarId),
+    tokenOutEvm: idToEvm(TESTNET_V2.poolUsdcId),
+    fee: TESTNET_V2.fee,
+    recipientEvm: idToEvm(buyerId),
+    deadline: Math.floor(Date.now() / 1000) + 600,
+    amountIn: tinybars,
+    amountOutMinimum: minOut,
+  });
+  const transaction = await new ContractExecuteTransaction()
+    .setContractId(TESTNET_V2.routerId)
+    .setGas(1_200_000)
+    .setPayableAmount(Hbar.fromTinybars(tinybars))
+    .setFunctionParameters(calldata)
+    .execute(client);
+  const receipt = await transaction.getReceipt(client);
+  const status = receipt.status.toString();
+  if (status !== 'SUCCESS') throw new Error(`Swap failed with status ${status}`);
+
+  let after = before;
+  for (let attempt = 0; attempt < 9 && after.usdcRaw === before.usdcRaw; attempt++) {
+    await new Promise((resolve) => setTimeout(resolve, 2000));
+    after = await poolUsdcRaw(mirrorBase, buyerId, fetchImpl);
+  }
+  return {
+    status,
+    transactionId: transaction.transactionId.toString(),
+    amountInHbar: hbarAmount,
+    priceUsdPerHbar,
+    expectedUsdcRaw: expectedUsdcRaw.toString(),
+    minOutRaw: minOut.toString(),
+    amountOutUsdcRaw: (after.usdcRaw - before.usdcRaw).toString(),
+  };
+}
+
+export async function readTreasuryHbar({ mirrorBase = 'https://testnet.mirrornode.hedera.com/api/v1', accountId, fetchImpl = fetch }) {
+  const { hbarTinybars } = await poolUsdcRaw(mirrorBase, accountId, fetchImpl);
+  return Number(hbarTinybars) / 1e8;
+}
+
+/**
+ * Full agent loop: pay for a verdict (x402), decide under guardrails, act.
+ * Dependencies are injected so tests can drive every branch offline.
+ */
+export async function runAgent({
+  poolId, requestedHbar = 0.1, dryRun = false, nowMs = Date.now(),
+  buyVerdictFn, readLocalVerdict, getTreasuryHbar, executeSwap, logLedger,
+}) {
+  if (dryRun) {
+    const route = await readLocalVerdict(poolId);
+    if (!route) throw new Error(`No saved verdict for pool ${poolId}`);
+    const treasuryHbar = await getTreasuryHbar();
+    const decision = decide({ verdictLabel: route.label, verdictAsOf: route.ts, nowMs, treasuryHbar, requestedHbar });
+    return { mode: 'dry-run', poolId, verdict: route.label, verdictAsOf: route.ts, treasuryHbar, decision };
+  }
+
+  const purchase = await buyVerdictFn(poolId);
+  const resource = purchase.verdict;
+  const route = resource.route;
+  const amountAtomic = purchase.settlement?.amount ?? BRIEF_PRICE_ATOMIC;
+  const events = [];
+
+  events.push(await logLedger({
+    type: 'fee_in',
+    details: { actor: 'hubx-desk', kind: 'verdict_sale', poolId, amountAtomic, asset: TESTNET_USDC, paymentTransaction: purchase.settlement.transaction },
+  }));
+  events.push(await logLedger({
+    type: 'cost_out',
+    details: { actor: 'hubx-trader', kind: 'verdict_purchase', poolId, amountAtomic, asset: TESTNET_USDC, paymentTransaction: purchase.settlement.transaction },
+  }));
+
+  const treasuryHbar = await getTreasuryHbar();
+  const decision = decide({ verdictLabel: route.label, verdictAsOf: route.ts, nowMs, treasuryHbar, requestedHbar });
+
+  let swap = null;
+  let swapError = null;
+  if (decision.action === 'trade') {
+    try {
+      swap = await executeSwap(decision.amountHbar);
+      events.push(await logLedger({
+        type: 'trade',
+        details: { actor: 'hubx-trader', status: 'EXECUTED', poolId, verdict: route.label, amountInHbar: decision.amountHbar, amountOutUsdcRaw: swap.amountOutUsdcRaw, priceUsdPerHbar: swap.priceUsdPerHbar, swapTransaction: swap.transactionId },
+      }));
+    } catch (error) {
+      swapError = error.message;
+      events.push(await logLedger({
+        type: 'trade',
+        details: { actor: 'hubx-trader', status: 'REJECTED', poolId, verdict: route.label, reason: 'execution_failed', error: error.message.slice(0, 160), amountInHbar: decision.amountHbar },
+      }));
+    }
+  } else {
+    events.push(await logLedger({
+      type: 'trade',
+      details: { actor: 'hubx-trader', status: 'REJECTED', poolId, verdict: route.label, reason: decision.reason, requestedHbar },
+    }));
+  }
+
+  return {
+    mode: 'live', poolId, verdict: resource.verdict, routeId: route.id,
+    settlementTransaction: purchase.settlement.transaction,
+    treasuryHbar, decision, swap, swapError,
+    ledgerSequences: events.map((event) => event.sequence),
+  };
+}
+
+export { aggregateBooks };

@@ -12,6 +12,7 @@
     "desk": "node --env-file-if-exists=.env src/desk/server.js",
     "desk:buy": "node --env-file-if-exists=.env src/desk/buy-cli.js",
     "desk:provision": "node src/desk/provision.js",
+    "desk:agent": "node --env-file-if-exists=.env src/desk/agent-cli.js",
     "test": "node --test"
   },
   "dependencies": {

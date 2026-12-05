@@ -1,0 +1,25 @@
+# Render Blueprint for the HubX testnet desk (free plan).
+# Deploy: render.com -> New -> Blueprint -> connect this repo.
+# Then set the secret env vars below in the Render dashboard.
+services:
+  - type: web
+    name: hubx-desk
+    runtime: docker
+    dockerfilePath: ./Dockerfile
+    plan: free
+    healthCheckPath: /health
+    envVars:
+      - key: HUBX_HOST
+        value: "0.0.0.0"
+      - key: HUBX_MARKET_NETWORK
+        value: "testnet"
+      - key: HEDERA_OPERATOR_ID
+        syncValue: false
+      - key: HEDERA_OPERATOR_KEY
+        syncValue: false
+      - key: HEDERA_HCS_TOPIC_ID
+        syncValue: false
+      # Set after first deploy to the assigned origin, e.g. https://hubx-desk.onrender.com
+      # then redeploy so x402 challenges carry the public URL.
+      - key: HUBX_PUBLIC_ORIGIN
+        syncValue: false

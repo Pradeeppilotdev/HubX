@@ -80,10 +80,54 @@ copy.addEventListener('click', async () => {
   }
 });
 
+async function loadBooks(ledger) {
+  if (!ledger?.topicId) return;
+  const topicLink = document.getElementById('books-topic');
+  topicLink.href = `https://hashscan.io/testnet/topic/${encodeURIComponent(ledger.topicId)}`;
+  try {
+    const response = await fetch(`https://testnet.mirrornode.hedera.com/api/v1/topics/${encodeURIComponent(ledger.topicId)}/messages?limit=100&order=desc`);
+    if (!response.ok) throw new Error();
+    const { messages } = await response.json();
+    const events = (messages ?? []).map((message) => {
+      try {
+        const bytes = Uint8Array.from(atob(message.message), (c) => c.charCodeAt(0));
+        return { sequence: message.sequence_number, ...JSON.parse(new TextDecoder().decode(bytes)) };
+      } catch {
+        return null;
+      }
+    }).filter(Boolean);
+    let calls = 0; let feeIn = 0n; let costOut = 0n; let executed = 0; let rejected = 0;
+    for (const event of events) {
+      const details = event.details ?? {};
+      if (event.type === 'call') calls++;
+      else if (event.type === 'fee_in' && details.asset === ledger.asset) feeIn += BigInt(details.amountAtomic ?? 0);
+      else if (event.type === 'cost_out' && details.asset === ledger.asset) costOut += BigInt(details.amountAtomic ?? 0);
+      else if (event.type === 'trade' && details.status === 'EXECUTED') executed++;
+      else if (event.type === 'trade' && details.status === 'REJECTED') rejected++;
+    }
+    const usdc = (atomic) => `${(Number(atomic) / 1e6).toFixed(2)} USDC`;
+    text('books-calls', String(calls));
+    text('books-feein', usdc(feeIn));
+    text('books-net', usdc(feeIn - costOut));
+    text('books-trades', `Trader-agent trades: ${executed} executed · ${rejected} rejected by guardrails · ${events.length} ledger events read live from HCS.`);
+    const list = document.getElementById('books-list');
+    list.replaceChildren(...events.slice(0, 6).map((event) => {
+      const item = document.createElement('li');
+      const details = event.details ?? {};
+      const label = details.status ?? details.kind ?? details.verdict ?? '';
+      item.textContent = `#${event.sequence} ${event.type}${label ? ` · ${label}` : ''}${details.poolId ? ` · ${details.poolId}` : ''}`;
+      return item;
+    }));
+  } catch {
+    text('books-trades', 'Ledger books are unavailable right now; the HCS topic link above has the raw record.');
+  }
+}
+
 try {
   const response = await fetch('/v1/pools');
   if (!response.ok) throw new Error();
-  const { pools, offer } = await response.json();
+  const { pools, offer, ledger } = await response.json();
+  loadBooks(ledger);
   if (!pools.length) {
     status.textContent = 'No pool verdicts are available in this snapshot.';
   } else {
