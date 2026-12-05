@@ -77,6 +77,17 @@ def _route_vs_main(q, main_pool):
                 for p in paths)}
 
 
+def hot_note(conn):
+    """HOT note from the signal-exit track record: exit on HubX's cooling flags, with the measured typical hold."""
+    hold = trackrecord.typical_hold_min(conn, "HOT")
+    base = ("short-term momentum: exit when HubX flags cooling (label turns COOLING, COOLED, UNTRUSTED or NO_DATA, or exhaustion, "
+            "fade, drying buying or a liquidity drop shows)")
+    if hold:
+        h = f"~{max(5, int(round(hold / 5.0)) * 5)} min" if hold < 90 else f"~{round(hold / 60.0, 1):g} h"
+        base += f"; typical hold {h}"
+    return base + "; don't hold past the exit; keep size within the max buy"
+
+
 def build(conn, ep, label, reason, r, trust, price_usd, now):
     """Returns (action or None, action_status)."""
     main_pool = {"pool": ep["pool"], "venue": ep["protocol"], "quote": ep["quote_symbol"]}
@@ -89,9 +100,7 @@ def build(conn, ep, label, reason, r, trust, price_usd, now):
                 "venue": _venue(ep), "main_pool": main_pool, "price_usd": price_usd, "quote": None}, "ok"
     a = {"venue": _venue(ep), "main_pool": main_pool, "price_usd": price_usd}
     if label == "HOT":
-        a.update(stance="entry_candidate",
-                 note="short-term momentum: plan to exit within ~1h, don't hold; keep size within the max buy",
-                 track_record=trackrecord.summary(conn, "HOT"))
+        a.update(stance="entry_candidate", note=hot_note(conn), track_record=trackrecord.summary(conn, "HOT"))
     elif label == "COOLING":
         a.update(stance="no_adds", note="buying is fading while the trend holds: no new adds; holders tighten stops")
     elif label == "WAIT":

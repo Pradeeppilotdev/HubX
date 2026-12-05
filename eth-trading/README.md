@@ -137,7 +137,13 @@ The VPS folder isn't a git clone. To commit, copy it into a clone without `.env`
   - Return = last trade in the window (the pool's mid at the window end if there was no trade).
   - Max gain / max drawdown = best / worst trade in the window, each against the reference.
 - **Stances follow the action:** HOT is "buy" (a hit if the price rose). HOT_STRETCHED ("don't chase"), COOLED and UNTRUSTED are "don't buy" (a hit if it fell). Other labels get return stats only.
-- **In the HOT action:** the note says "short-term momentum: plan to exit within ~1h, don't hold", and `action.track_record` carries HOT's latest 1h/6h figures (scored, hit rate, mean/median return, edge vs the pot average).
+- **Signal-exit trades (the primary score):** each HOT call is a trade.
+  - Entry: the main pool's mid at the call.
+  - Exit: the mid at the first of: the label turns COOLING, COOLED, UNTRUSTED or NO_DATA (WAIT, HOT_STRETCHED and repeat HOT calls keep the trade); Exhaustion or Short-Term Fade turns positive; Buy Juice dries up (no recent trading after having been measurable during the hold); liquidity pulled, or the pool turns thin; or the token leaves the pot.
+  - Per trade: return, hold time, max gain and max drawdown while held, and the exit reason (table `signal_trades`, rebuilt every run).
+  - HOT_STRETCHED is tracked the same way as "don't buy", from its call until its label changes or a reading exit fires.
+  - `out/track_record.json` has `signal_exits` (trades, win rate, mean/median return, median hold, edge vs the pot average over the same holds, breakdown by exit reason) and `fixed_windows` (the 1h/6h/24h table) as the secondary view.
+- **In the HOT action:** the note is set from the signal-exit result ("exit when HubX flags cooling …; typical hold ~X"). `action.track_record` carries the signal-exit figures plus the 1h/6h fixed windows.
 - **Baselines:** the same-window average of all other pot tokens, and doing nothing. Edges are stance-signed.
 - **Unscored windows** are kept with a reason and never guessed: still open, main pool changed, open swap gap, or nothing to end the window on.
 - **Schedule:** runs every 10 min from signals and rescores only unfinished episodes. `python3 src/trackrecord.py` forces a run (about 10 s on a full day).
