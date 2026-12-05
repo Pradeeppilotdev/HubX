@@ -408,6 +408,15 @@ def run(conn):
     for t, m in meta.items():
         if not sym.get(t):
             sym[t] = m.get("symbol")
+    # unknown stablecoins: "USD" in the symbol and the deepest pool's on-chain price within 2% of $1
+    stables = {t: "known stablecoin" for t in set(sym) | set(incumbents) if t not in MAJORS and is_stable(t, sym.get(t))}
+    for t in list(candidates):
+        deep = max((p for p in pools_by_token.get(t, []) if p.get("liq_usd") and p.get("price_usd")),
+                   key=lambda p: p["liq_usd"], default=None)
+        if "USD" in (sym.get(t) or "").upper() and deep and abs(deep["price_usd"] - 1) <= 0.02:
+            stables[t] = f"detected stablecoin (USD symbol, price ${deep['price_usd']:.4f})"
+            candidates.remove(t)
+    kv_set(conn, "stables_excluded", {t: [sym.get(t), why] for t, why in stables.items()}, "pot")
     # keep only plausible pools for stats (cheap): per token, the 3 deepest
     stat_pools = []
     for t, ps in pools_by_token.items():
@@ -474,6 +483,11 @@ def run(conn):
         p = r["pool"] if r else None
         s = sec.get(t)
         reason = None
+        if t in stables:                                           # stablecoins never sit in the pot
+            conn.execute("UPDATE pot SET status='removed', remove_reason=?, removed_ts=?, ts=? WHERE token=?",
+                         ("stablecoin: " + stables[t], now, ts, t))
+            _event(conn, run_id, t, inc["symbol"], "removed", "stablecoin: " + stables[t], inc["score"], ts)
+            continue
         # immediate removals (ignore residence)
         if s and s["status"] == "FAIL" and any(k in (s["fail_reasons"] or "") for k in ("honeypot", "cannot_sell", "sell_tax")):
             reason = "security: " + s["fail_reasons"]

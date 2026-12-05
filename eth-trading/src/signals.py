@@ -125,31 +125,75 @@ def verdict(token, sym, kind, r, dv, wake_st, trust, now):
     return "WAIT", "no Wake, no Continuation: nothing to act on"
 
 
+def _net_pull(conn, epoch_id, frm, to):
+    rows = conn.execute("SELECT kind, usd_value FROM lp_events WHERE epoch_id=? AND block_ts BETWEEN ? AND ?",
+                        (epoch_id, frm, to)).fetchall()
+    if any(r["kind"] == "burn" and r["usd_value"] is None for r in rows):
+        return None
+    return max(0.0, sum(r["usd_value"] or 0 for r in rows if r["kind"] == "burn")
+               - sum(r["usd_value"] or 0 for r in rows if r["kind"] == "mint"))
+
+
+def pool_move(conn, ep, now):
+    """A pool change in the last 24h. Returns (untrusted_reason, note): benign only when the token moved to a DEEPER,
+    verified (approved factory, or PoolId-verified v4 without hooks) pool and the previous pool was not drained."""
+    prev = conn.execute("""SELECT * FROM pool_epochs WHERE token=? AND epoch_id != ? AND start_ts < ?
+                           ORDER BY start_ts DESC LIMIT 1""", (ep["token"], ep["epoch_id"], ep["start_ts"])).fetchone()
+    if not prev or now - ep["start_ts"] >= 86400:
+        return None, None
+    ago = (now - ep["start_ts"]) / 3600
+    base = f"pool epoch changed {ago:.1f}h ago"
+    if prev["pool"] == ep["pool"]:
+        return None, f"new pool epoch {ago:.1f}h ago (same pool, re-entered the pot)"
+    if prev["end_reason"] != "authoritative_pool_changed" or abs((prev["end_ts"] or 0) - ep["start_ts"]) > 3600:
+        return f"{base} (previous epoch ended: {prev['end_reason']})", None
+    if ep["protocol"] == "v4":
+        r = conn.execute("SELECT hooks, id_ok FROM v4_pools WHERE pool_id=?", (ep["pool"],)).fetchone()
+        if not r or not r["id_ok"] or v4.is_hooked(r["hooks"]):
+            return f"{base} to an unverified or hooked v4 pool", None
+    old = conn.execute("""SELECT liq_usd FROM price_obs WHERE epoch_id=? AND liq_usd IS NOT NULL AND obs_ts >= ?
+                          ORDER BY obs_ts DESC LIMIT 1""", (prev["epoch_id"], (prev["end_ts"] or 0) - 3600)).fetchone()
+    new = conn.execute("""SELECT liq_usd FROM price_obs WHERE epoch_id=? AND liq_usd IS NOT NULL AND obs_ts <= ?
+                          ORDER BY obs_ts LIMIT 1""", (ep["epoch_id"], ep["start_ts"] + 3600)).fetchone()
+    if not old or not new:
+        return f"{base}; depth of old vs new pool UNRESOLVED", None
+    if new[0] <= old[0]:
+        return f"{base} to a shallower pool (${old[0]:,.0f} -> ${new[0]:,.0f})", None
+    pulled = _net_pull(conn, prev["epoch_id"], (prev["end_ts"] or 0) - 86400, prev["end_ts"] or 0)
+    if pulled is None:
+        return f"{base}; liquidity removal of UNRESOLVED size on the previous pool", None
+    if pulled / (old[0] + pulled) > 0.25:
+        return f"{base} after {pulled / (old[0] + pulled):.0%} of the previous pool's liquidity was pulled", None
+    return None, (f"new pool epoch {ago:.1f}h ago: moved from {prev['protocol']} to a deeper verified hook-free "
+                  f"{ep['protocol']} pool (${old[0]:,.0f} -> ${new[0]:,.0f})")
+
+
 def trust_check(conn, ep, sec, L, now):
     """Trust = security (GoPlus) + pool authority + pool stability. Pool size is NOT a trust criterion (thin pools get a
-    warning and a size limit instead). UNTRUSTED: v4 pool with an unknown custom hook, liquidity unreadable, > 25% of
-    liquidity pulled in 24h (or a removal of unknown size), epoch changed in last 24h, or security not PASS."""
+    warning and a size limit instead). Returns (untrusted_reason | None, note | None). UNTRUSTED: v4 pool with an
+    unknown custom hook, liquidity unreadable, > 25% of liquidity pulled in 24h (or a removal of unknown size), a pool
+    change in the last 24h that was not a move to a deeper verified hook-free pool, or security not PASS."""
     if ep["protocol"] == "v4" and v4.is_hooked(ep.get("hooks")):
-        return f"custom hook {ep['hooks']} (unknown hook logic; pool authority not established)"
+        return f"custom hook {ep['hooks']} (unknown hook logic; pool authority not established)", None
     if L is None:
-        return "liquidity UNRESOLVED (no on-chain reserve reading)"
+        return "liquidity UNRESOLVED (no on-chain reserve reading)", None
     rows = conn.execute("SELECT kind, usd_value, block_ts FROM lp_events WHERE epoch_id=? AND block_ts >= ?",
                         (ep["epoch_id"], now - 86400)).fetchall()
     if any(r["kind"] == "burn" and r["usd_value"] is None for r in rows):
-        return "liquidity removal of UNRESOLVED size in last 24h"
+        return "liquidity removal of UNRESOLVED size in last 24h", None
     removed = sum(r["usd_value"] or 0 for r in rows if r["kind"] == "burn")
     added = sum(r["usd_value"] or 0 for r in rows if r["kind"] == "mint")
     pulled = max(0.0, removed - added)
     if pulled / (L + pulled) > 0.25:
-        return f"{pulled / (L + pulled):.0%} of liquidity pulled in 24h"
-    prev = conn.execute("SELECT COUNT(*) FROM pool_epochs WHERE token=? AND epoch_id != ?", (ep["token"], ep["epoch_id"])).fetchone()[0]
-    if prev and now - ep["start_ts"] < 86400:
-        return f"pool epoch changed {(now - ep['start_ts']) / 3600:.1f}h ago"
+        return f"{pulled / (L + pulled):.0%} of liquidity pulled in 24h", None
+    bad, note = pool_move(conn, ep, now)
+    if bad:
+        return bad, None
     if sec is None or sec["status"] == "UNRESOLVED":
-        return "security UNRESOLVED (" + ((sec or {}).get("fail_reasons") or "no GoPlus record") + ")"
+        return "security UNRESOLVED (" + ((sec or {}).get("fail_reasons") or "no GoPlus record") + ")", note
     if sec["status"] == "FAIL":
-        return "security FAIL: " + sec["fail_reasons"]
-    return None
+        return "security FAIL: " + sec["fail_reasons"], note
+    return None, note
 
 
 def market_cap(conn, token):
@@ -256,12 +300,14 @@ def run(conn):
         wst, wpromo = wake_state(conn, ep["epoch_id"], r["wake"], now) if r.get("wake") else ("WATCHING", None)
         dv = derivs_rules(conn, t, now)
         if ep["kind"] == "major":
-            trust = trust_check(conn, ep, {"status": "PASS"}, L, now)
+            trust, epoch_note = trust_check(conn, ep, {"status": "PASS"}, L, now)
         else:
-            trust = trust_check(conn, ep, secs.get(t), L, now)
+            trust, epoch_note = trust_check(conn, ep, secs.get(t), L, now)
         if ep["status"] == "untrusted":
             trust = trust or "removed from pot for diagnosis"
         label, reason = verdict(t, sym, ep["kind"], r, dv, wst, trust, now)
+        if epoch_note and not trust:
+            reason = f"{reason}; {epoch_note}"
         Lt = latest_L.get(ep["epoch_id"])
         thin = None
         if Lt is not None and Lt < sizing.THIN_USD:
@@ -282,7 +328,8 @@ def run(conn):
                        if ep["kind"] == "pot" else "major (benchmark)", "liquidity_usd": L,
                        "pool_authority": "uni_v4 PoolManager (PoolId verified from key)" if ep["protocol"] == "v4"
                        else f"{ep['protocol']} approved factory",
-                       "custom_hook": ep.get("hooks") if v4.is_hooked(ep.get("hooks")) else None}
+                       "custom_hook": ep.get("hooks") if v4.is_hooked(ep.get("hooks")) else None,
+                       "pool_epoch_note": epoch_note}
         rd["thin_pool"] = thin or {"thin": False, "liquidity_usd": Lt}
         rd["pool"] = {"pool": ep["pool"], "venue": ep["protocol"], "quote": ep["quote_symbol"], "epoch_id": ep["epoch_id"]}
         rd["price_usd"] = price
