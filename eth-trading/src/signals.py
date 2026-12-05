@@ -3,7 +3,7 @@ Writes out/verdicts.json and out/leaderboards.json, logs every label change to v
 import json, logging, math, os, statistics, time
 from datetime import datetime, timezone
 from common import ROOT, kv_get, now_iso, record_error
-import readings, readpools, sizing, v4
+import actions, readings, readpools, sizing, uniswap_api, v4
 
 log = logging.getLogger("signals")
 OUT = os.path.join(ROOT, "out")
@@ -199,13 +199,6 @@ def market_cap(conn, token):
     return (r["market_cap"], r["observed_ts"]) if r else (None, None)
 
 
-def action_for(label):
-    if label not in ("HOT", "COOLING"):
-        return None, None
-    if not os.environ.get("UNISWAP_API_KEY"):
-        return None, "quote unavailable: no API key"
-    return None, "quote unavailable: Uniswap API client not enabled"     # key path reserved; no key exists today
-
 
 # ---------------- track record ----------------
 def score_history(conn, now):
@@ -244,7 +237,9 @@ def hit_rates(conn):
 # ---------------- main ----------------
 def _clean(x):
     if isinstance(x, float):
-        return None if (math.isnan(x) or math.isinf(x)) else round(x, 6)
+        if math.isnan(x) or math.isinf(x):
+            return None
+        return float(f"{x:.6g}") if x and abs(x) < 1 else round(x, 6)   # 6 significant figures for tiny prices
     if isinstance(x, dict):
         return {k: _clean(v) for k, v in x.items()}
     if isinstance(x, list):
@@ -282,6 +277,7 @@ def run(conn):
     perf = {r["token"]: dict(r) for r in conn.execute(
         "SELECT * FROM token_perf WHERE asof_date=(SELECT max(asof_date) FROM token_perf)")}
     verdicts = []
+    uniswap_api.new_cycle()
     for row in rows:
         ep = dict(row)
         t, sym = ep["token"], ep["symbol"]
@@ -319,10 +315,16 @@ def run(conn):
                     "note": s.get("note"), "quoted_at": iso(s["ts"]) if s.get("ts") else None,
                     "warning": sizing.warning(Lt, s)}
             reason = f"{reason}; {thin['warning']}"
-        action, action_status = action_for(label)
         price = next((o for o in [conn.execute("SELECT price_usd FROM price_obs WHERE epoch_id=? ORDER BY obs_ts DESC LIMIT 1",
                                                (ep["epoch_id"],)).fetchone()] if o), None)
         price = price[0] if price else None
+        try:
+            action, action_status = actions.build(conn, ep, label, reason, r, trust, price, now)
+        except Exception as e:
+            record_error(conn, "signals", "action", f"{sym} {t}: {e!r}")
+            action, action_status = None, f"action error: {e!r}"[:160]
+        if action and action.get("thin_pool") and "thin pool:" not in reason:     # on-chain thin-pool text already says it
+            reason = f"{reason}; {action['thin_pool_warning']}"
         rd = dict(r)
         rd["wake"] = dict(rd.get("wake") or {}, state=wst, promoted_at=iso(wpromo) if wpromo else None)
         rd["derivatives"] = dv if dv else {"status": "NO_PERP"}

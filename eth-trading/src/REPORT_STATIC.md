@@ -12,6 +12,7 @@ The VPS runs one process, `src/run.py`, inside tmux session `eth-trading`. A she
 | drpc | 1/s |
 | GoPlus | 1 batch call per 25 s |
 | Multicall `eth_call` batches | alternate publicnode / Tenderly to share load |
+| Uniswap Trading API | 4/s, at most 150 per cycle, 10-minute cache per token |
 | Hyperliquid | 0.5/s |
 
 | Job | Every | What it does |
@@ -47,7 +48,7 @@ The VPS runs one process, `src/run.py`, inside tmux session `eth-trading`. A she
 - **Market cap (M)** comes from GMGN's latest observation. Majors usually have none, so Buy Juice and Liquidity Deep Check are UNRESOLVED for them.
 - **OI history** exists only from our own 5-minute polls, so the 24h OI direction stays UNRESOLVED until 24h of polls exist.
 - **The pot job** blocks the 2-minute cycle for about 4 minutes once an hour (single process, shared budgets). No data is lost, because the cursors catch up on the next cycle.
-- **Uniswap API quotes.** There's no Uniswap API key, so every action is `null` with the reason stated. Thin-pool sizes come from keyless on-chain quoter contracts instead.
+- **Uniswap API quotes.** Actions for tradeable labels use live Trading API quotes. The API's own `priceImpact` isn't used: we measure impact against our main pool's mid, net of route fees, tax and any fixed offset. The API routes Uniswap pools only, so PancakeSwap main pools are compared with Uniswap routes.
 - **Pools read.** The trade-based readings merge swaps from every active approved pool of the token with at least 5% of 24h volume. Hooked or unverified v4 pools are excluded. The main (deepest verified) pool alone drives liquidity, sizing, trust, the action and the price observations. Each verdict lists `main_pool` and `pools_read` with their 24h volume shares.
 - **Trust.** Trust is security + pool authority + pool stability, and pool size isn't part of it. Only a security FAIL makes a verdict UNTRUSTED. Pending security keeps the verdict, with `security: "pending"` and the reason suffix "security check pending". A main-pool change within 24h is UNTRUSTED only if the new pool is shallower or unverified. A move to a deeper verified pool keeps the verdict with a note, and so does a move where only the old pool's depth is unknown.
 - **Security fallback.** GoPlus omits honeypot and sell tax for most proxy contracts. honeypot.is fills them; a token it can't simulate stays pending and is retried every 50 minutes.

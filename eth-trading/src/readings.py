@@ -271,7 +271,8 @@ def extension(bins, cleaned):
         s = 0.60 * b + 0.30 * t + 0.10 * vs
         q = max(0.0, -s)
     E = d ** 1.4 * v ** 0.7 * (1 + 0.5 * q) * (1 + 0.10 * m)
-    return dict(status="OK", value=E, positive=E >= 0.15, D=D, d=d, T_rise_m=Trise, v=v, support=s, q=q, reset=m)
+    return dict(status="OK", value=E, positive=E >= 0.15, D=D, d=d, T_rise_m=Trise, v=v, support=s, q=q, reset=m,
+                base_price=cleaned[ib], price_now=pc)
 
 
 # ---------------- Exhaustion ----------------

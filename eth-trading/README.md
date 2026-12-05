@@ -93,6 +93,27 @@ The VPS folder isn't a git clone. To commit, copy it into a clone without `.env`
      - the epoch is under 40 minutes old and resolves on its own.
 
      Ingestion matched on-chain Swap logs for 124 of 125 swaps on the quiet pools; the one missing swap was within the cursor's lag.
+   - **Actions** (`src/actions.py`, `src/uniswap_api.py`; read-only, HubX never executes):
+
+     | Label | Action |
+     |---|---|
+     | HOT | `entry_candidate` |
+     | WAIT | `watch`, plus a `trigger` that restates the HOT rule with the current readings |
+     | HOT_STRETCHED | `dont_chase`, plus `pullback_level_usd`: the price at which Extension stops reading positive at the current rise time and flow |
+     | COOLING | `no_adds` |
+     | COOLED | `no_new_position`, with `if_holding` "take profit / tighten the stop" (no quote) |
+     | UNTRUSTED | `dont_buy`, plus the exact `failing_check` (no quote) |
+     | NO_DATA | `action: null`, with the reason in `readings.action_status` |
+
+     - **Quotes for tradeable labels:** HOT, HOT_STRETCHED, COOLING and WAIT get live Uniswap Trading API quotes (`/v1/quote`, `CLASSIC`, V2/V3/V4). The input is native ETH, or USDC when the main pool is quoted in a stablecoin. The key is `UNISWAP_API_KEY` in `~/hubx/.env`.
+     - **Fields:** $100 and $1,000 quotes (tokens out, price impact, cost against mid, gas in USD); the API's route compared with our main pool (`uses_main_pool`, `share_through_main_pool`, and any hooked v4 pools as `route_warning`); `max_buy_usd_2pct`; `suggested_slippage_pct` (the API's auto slippage); `steps` (approval, the Uniswap app link, the Universal Router from the quote).
+     - **Flags:** `thin_pool` is true with "max $X before price moves 2%" when the max buy is under $500. `cost_warning` fires when gas plus fees and impact exceed 3% of a $100 trade.
+     - **Price impact definition:** the quote's cost against our main pool's on-chain mid price, minus the route's pool fee tiers, the GoPlus buy tax, and a fixed offset. The fixed offset is a cost that a $5 quote on the same pools already shows, such as an undisclosed tax or our mid lagging; above 1% it's flagged as `cost_offset_warning`.
+     - **Not used:** the API's own `priceImpact` (not monotonic in size), and a tiny reference quote (it takes different, gas-aware routes). See `FEEDBACK.md`.
+     - **Max buy search:** bracket with the $100 and $1,000 quotes (probe $5k and $20k above), then 3 geometric bisection steps.
+     - **Budget:** each token's bundle is cached 10 minutes in `kv` under `uq:<token>`. Calls are paced at 4/s (the observed rate limit is 6, window unstated), capped at 150 per cycle, with a backoff on 429 and a 60 s pause after three 429s in a row.
+     - **Failures:** if a quote fails, the action keeps its stance with `quote: null` and `quote_error`. If the API's price and our mid differ by more than 5%, the max size is UNRESOLVED.
+     - **PancakeSwap v3 main pools:** venue "PancakeSwap v3" with a pancakeswap.finance link; the quote covers Uniswap pools only.
    - **Label precedence:** UNTRUSTED > NO_DATA > COOLED > HOT_STRETCHED > COOLING > HOT > WAIT.
    - Label changes go to `verdict_history` and are scored at 1h, 6h and 24h.
 
@@ -114,6 +135,7 @@ The VPS folder isn't a git clone. To commit, copy it into a clone without `.env`
 | Public RPC (publicnode/Tenderly/BlockPI/drpc) | 2 / 2 / 1 / 1 req/s; multicall batches alternate publicnode and Tenderly | 35–50 per 2-minute cycle (23–25 s), with 151 main and 76 extra read pools (39 on average before the extra pools); about 230–280 per pot run | about 25–30k/day, about 0.35 req/s average |
 | GMGN | 1.2 s pacing, honours rate-limit reset | 12 per run | 288/day |
 | GoPlus | 1 batch of 10 per 25 s | 11 batches when about 60 tokens enter at once; otherwise 1–3 (12h cache) | about 30–60/day |
+| Uniswap Trading API | 4 req/s, at most 150 per cycle; 10-minute cache | about 80 per 2-minute cycle on average (17–55 normally, 150 when the cache expires every fifth cycle), for about 70 tradeable tokens | about 55k/day |
 | Hyperliquid | 0.5 req/s | 1 per 5 minutes, plus an hourly funding and candle backfill for each perp-listed token | about 2k/day |
 
 Each job logs its requests by source to `logs/collector.log`, and daily totals accumulate in `kv` under `budget_day:<UTC date>`.
@@ -130,5 +152,5 @@ Each job logs its requests by source to `logs/collector.log`, and daily totals a
 
 ## Open items
 
-- **No `UNISWAP_API_KEY` exists**, so every `action` is `null` with "quote unavailable: no API key". Thin-pool sizing doesn't need it, because it uses on-chain quoters.
+- **Uniswap Trading API notes** for the prize write-up are in `FEEDBACK.md`.
 - **OI direction over 24h** needs 24h of our own 5-minute polls before it resolves.

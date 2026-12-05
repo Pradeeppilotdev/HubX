@@ -136,9 +136,30 @@ if thin:
         w(f"| {v['reason'].split(':')[0]} | {v['label']} | {v['readings']['pool']['venue']} | {money(tp['liquidity_usd'])} | "
           f"{money(tp['max_buy_usd_2pct']) if tp.get('max_buy_usd_2pct') is not None else 'UNRESOLVED'} | "
           f"{(tp.get('basis') or '—').split(' (')[0]}{' — ' + tp['note'] if tp.get('note') else ''} |")
-w("\nAction: HOT and COOLING tokens would carry a read-only Uniswap API quote ($1,000 USDC → token). **There's no "
-  "`UNISWAP_API_KEY` in the Keychain or in the HQ env files**, so every action is `null` with "
-  "`action_status: \"quote unavailable: no API key\"`.\n")
+# ---------------- actions ----------------
+w("\n## Actions (Uniswap Trading API, read-only)\n")
+acts = [(v, v.get("action")) for v in vs]
+st = Counter((a or {}).get("stance", "null (NO_DATA)") for _, a in acts)
+quoted = [(v, a) for v, a in acts if a and a.get("quote") and a.get("route")]
+errs = Counter(a["quote_error"].split(":")[0] for _, a in acts if a and a.get("quote_error"))
+w("Stances: " + ", ".join(f"**{k}** {n}" for k, n in st.most_common()) + ".")
+unres = [v["reason"].split(":")[0] for v, a in acts if a and a.get("quote") and not a.get("route")]
+if unres:
+    w(f"Max size UNRESOLVED (API price vs our mid differ > 5%): {', '.join(unres)}.")
+w(f"Quoted: {len(quoted)}; quote errors: " + (", ".join(f"{k} ({n})" for k, n in errs.most_common()) or "none") + ".")
+via = sum(1 for _, a in quoted if a["route"]["uses_main_pool"])
+w(f"The API's $1,000 route goes through our main pool for {via} of {len(quoted)} quoted tokens.\n")
+thinq = [(v, a) for v, a in quoted if a.get("thin_pool")]
+if thinq:
+    w("| Token | Label | Max buy (< 2% impact) | $100 cost | API route ($1,000) |")
+    w("|---|---|---|---|---|")
+    for v, a in sorted(thinq, key=lambda x: x[1]["max_buy_usd_2pct"] or 0):
+        w(f"| {v['reason'].split(':')[0]} | {v['label']} | {money(a['max_buy_usd_2pct'])} | "
+          f"{a['pre_trade_cost']['usd_100_trade']['total_pct']}% | {a['route']['summary'][:70]} |")
+w("\nTradeable labels (HOT, HOT_STRETCHED, COOLING, WAIT) get $100 and $1,000 quotes (ETH in, or USDC when the main "
+  "pool is quoted in a stablecoin), the largest buy under 2% impact (vs a $10 reference quote, bisected), the API's "
+  "route compared with our main pool, suggested slippage, steps and a pre-trade cost check. COOLED gets "
+  "no_new_position, UNTRUSTED dont_buy with the failing check, NO_DATA no action.\n")
 
 # ---------------- unresolved ----------------
 w("## Unresolved states\n")
