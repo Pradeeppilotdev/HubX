@@ -14,6 +14,7 @@
     "desk:provision": "node src/desk/provision.js",
     "desk:agent": "node --env-file-if-exists=.env src/desk/agent-cli.js",
     "desk:register-agent": "node --env-file-if-exists=.env src/desk/register-agent.js",
+    "desk:demo": "node --env-file-if-exists=.env src/desk/demo-cli.js",
     "test": "node --test"
   },
   "dependencies": {

@@ -95,7 +95,7 @@ try {
           logLedger: createLedgerLogger(operatorClient, process.env.HEDERA_HCS_TOPIC_ID),
           buyInference: values.inference ? async ({ poolId, verdict, reason, asset }) => {
             const model = process.env.RHIZO_MODEL ?? 'nvidia/nemotron-3.5-bolt';
-            const bought = await buyX402Resource({
+            const callRhizo = () => buyX402Resource({
               signer,
               method: 'POST',
               url: process.env.RHIZO_URL ?? 'https://api.rhizo.reza.dev/v1/chat/completions',
@@ -110,7 +110,13 @@ try {
               network: 'hedera:testnet',
               asset: '0.0.429274',
               maxAmountAtomic: process.env.RHIZO_MAX_ATOMIC ?? '10000',
+              timeoutMs: 120000,
             });
+            let bought;
+            try { bought = await callRhizo(); } catch (error) {
+              if (!/502|503|timeout/i.test(error.message)) throw error;
+              bought = await callRhizo();
+            }
             return {
               model,
               text: bought.resource?.choices?.[0]?.message?.content ?? '',

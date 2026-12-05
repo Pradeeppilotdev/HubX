@@ -26,6 +26,12 @@ describe('decide guardrails', () => {
     assert.equal(result.capHbar, 1); // 10% of 10 HBAR beats the 2 HBAR hard cap
   });
 
+  test('oracle divergence BLOCK refuses even a TOP_PICK', () => {
+    const result = decide({ verdictLabel: 'TOP_PICK', verdictAsOf: FRESH, nowMs: NOW, treasuryHbar: 10, requestedHbar: 0.5, oracleStatus: 'BLOCK' });
+    assert.equal(result.action, 'reject');
+    assert.equal(result.reason, 'oracle_divergence_block');
+  });
+
   test('stale verdicts and empty treasuries never trade', () => {
     const stale = new Date(NOW - 8 * 24 * 3600_000).toISOString();
     assert.equal(decide({ verdictLabel: 'SUPPLY', verdictAsOf: stale, nowMs: NOW, treasuryHbar: 10, requestedHbar: 1 }).reason, 'stale_verdict');

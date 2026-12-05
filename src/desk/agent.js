@@ -27,8 +27,9 @@ const EXECUTE_LABELS = new Set(['TOP_PICK', 'SUPPLY']);
  * pool deserves capital; this function decides whether the trader agent may
  * act on it, and at what maximum size. It never executes anything itself.
  */
-export function decide({ verdictLabel, verdictAsOf, nowMs = Date.now(), treasuryHbar, requestedHbar, guards = GUARDS }) {
+export function decide({ verdictLabel, verdictAsOf, nowMs = Date.now(), treasuryHbar, requestedHbar, guards = GUARDS, oracleStatus = null }) {
   const reject = (reason, extra = {}) => ({ action: 'reject', reason, verdictLabel, ...extra });
+  if (oracleStatus === 'BLOCK') return reject('oracle_divergence_block');
   if (!EXECUTE_LABELS.has(verdictLabel)) {
     return reject(verdictLabel === 'AVOID' ? 'verdict_avoid' : 'verdict_wait');
   }
@@ -206,7 +207,10 @@ export async function runAgent({
   }
 
   const treasuryHbar = await getTreasuryHbar();
-  const decision = decide({ verdictLabel: route.label, verdictAsOf: route.ts, nowMs, treasuryHbar, requestedHbar });
+  const decision = decide({
+    verdictLabel: route.label, verdictAsOf: route.ts, nowMs, treasuryHbar, requestedHbar,
+    oracleStatus: resource.oracleCheck?.status ?? null,
+  });
 
   let swap = null;
   let swapError = null;
