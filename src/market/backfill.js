@@ -1,4 +1,3 @@
-import { setTimeout as delay } from 'node:timers/promises';
 import { getMarketNetwork, readCandles, readMarketPools, readPoolEvents } from './snapshot.js';
 
 const HOUR = 3600;
@@ -30,21 +29,6 @@ function getAnchors(network) {
     [usdc, { tier: 1, priceTokenId: usdc }],
     ...secondary.map((id) => [id, { tier: 2, priceTokenId: id }]),
   ]);
-}
-
-function withTransientRetries(fetchImpl) {
-  return async (url, options) => {
-    for (let attempt = 0; ; attempt++) {
-      const response = await fetchImpl(url, options);
-      if (attempt === 2 || ![429, 502, 503, 504].includes(response.status)) return response;
-      const retryAfter = response.headers.get('retry-after');
-      const retrySeconds = retryAfter === null ? NaN : Number(retryAfter);
-      const waitMs = Number.isFinite(retrySeconds) ? retrySeconds * 1000 : 500 * 2 ** attempt;
-      if (waitMs > 4000) return response;
-      await response.body?.cancel();
-      await delay(waitMs, undefined, { signal: options.signal });
-    }
-  };
 }
 
 async function readHourlyCloses(tokenIds, api, from, to, fetchImpl) {
@@ -109,13 +93,65 @@ function makeReport(histories, days, to) {
   };
 }
 
+async function readLogSlice(pool, mirror, from, to, request) {
+  const result = await readPoolEvents(pool, mirror, from, to, MAX_SEGMENT_PAGES, request);
+  if (result.eventWindowComplete) {
+    return { events: result.events, eventPages: result.eventPages };
+  }
+  if (to - from <= HOUR) {
+    throw new Error(`Incomplete Mirror Node history for ${pool.contractId} from ${from} to ${to}`);
+  }
+  const middle = Math.floor((from + to) / 2);
+  const first = await readLogSlice(pool, mirror, from, middle, request);
+  const second = await readLogSlice(pool, mirror, middle, to, request);
+  return {
+    events: [...first.events, ...second.events],
+    eventPages: first.eventPages + second.eventPages,
+  };
+}
+
+async function readSegment(pool, { network, mirror, from, to, selectedPools, request, checkpoint, onPoolDay }) {
+  if (!selectedPools) return { ...pool, ...await readLogSlice(pool, mirror, from, to, request) };
+
+  async function readDay(start) {
+    const end = Math.min(start + DAY, to);
+    const readSlice = () => readLogSlice(pool, mirror, start, end, request);
+    const slice = checkpoint
+      ? await checkpoint({ network, pool, from: start, to: end }, readSlice)
+      : await readSlice();
+    onPoolDay?.({
+      contractId: pool.contractId,
+      fromUnixSeconds: start,
+      eventCount: slice.events.length,
+      eventPages: slice.eventPages,
+      cached: slice.cached ?? false,
+    });
+    return slice;
+  }
+
+  const days = [];
+  // Two days per pool keeps independent windows moving while preserving event order.
+  for (let start = from; start < to; start += 2 * DAY) {
+    const starts = [start, start + DAY].filter((day) => day < to);
+    days.push(...await Promise.all(starts.map(readDay)));
+  }
+  return {
+    ...pool,
+    events: days.flatMap(({ events }) => events),
+    eventPages: days.reduce((sum, day) => sum + day.eventPages, 0),
+  };
+}
+
 /** Collect one 60-day history ending at a UTC midnight and report both trailing windows. */
 export async function readMarketBackfill({
   network = 'mainnet',
   tokenIds,
+  selectedPools,
   endUnixSeconds = Math.floor(Date.now() / 1000 / DAY) * DAY,
   fetchImpl = fetch,
   onSegment,
+  onPoolDay,
+  checkpoint,
 } = {}) {
   if (!Number.isSafeInteger(endUnixSeconds) || endUnixSeconds % DAY !== 0 || endUnixSeconds < BACKFILL_DAYS * DAY
     || endUnixSeconds > Math.floor(Date.now() / 1000)) {
@@ -123,8 +159,9 @@ export async function readMarketBackfill({
   }
 
   const config = getMarketNetwork(network);
-  const request = withTransientRetries(fetchImpl);
-  const { tokens, pools } = await readMarketPools(network, tokenIds, request);
+  const { tokens, pools } = selectedPools
+    ? { tokens: [], pools: selectedPools }
+    : await readMarketPools(network, tokenIds, fetchImpl);
   const anchors = getAnchors(network);
   const poolTokenIds = pools.flatMap(({ tokenA, tokenB }) => [tokenA.id, tokenB.id]);
   const priceTokenIds = [...new Set(poolTokenIds.filter((id) => anchors.has(id)).map((id) => anchors.get(id).priceTokenId))];
@@ -145,13 +182,12 @@ export async function readMarketBackfill({
   for (let start = from; start < endUnixSeconds; start += SEGMENT_DAYS * DAY) {
     const end = Math.min(start + SEGMENT_DAYS * DAY, endUnixSeconds);
     const [prices, segments] = await Promise.all([
-      readHourlyCloses(priceTokenIds, config.saucerSwap, start - HOUR, end, request),
-      Promise.all(pools.map((pool) => readPoolEvents(pool, config.mirror, start, end, MAX_SEGMENT_PAGES, request))),
+      readHourlyCloses(priceTokenIds, config.saucerSwap, start - HOUR, end, fetchImpl),
+      Promise.all(pools.map((pool) => readSegment(pool, {
+        network, mirror: config.mirror, from: start, to: end, selectedPools, request: fetchImpl, checkpoint, onPoolDay,
+      }))),
     ]);
     for (const [index, segment] of segments.entries()) {
-      if (!segment.eventWindowComplete) {
-        throw new Error(`Incomplete Mirror Node history for ${segment.contractId} from ${start} to ${end}`);
-      }
       const history = histories[index];
       history.eventPages += segment.eventPages;
       for (const event of segment.events) {

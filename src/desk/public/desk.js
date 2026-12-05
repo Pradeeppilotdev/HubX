@@ -1,0 +1,101 @@
+const status = document.getElementById('status');
+const list = document.getElementById('pool-list');
+const copy = document.getElementById('copy');
+const copyStatus = document.getElementById('copy-status');
+const labels = { TOP_PICK: 'Top pick', SUPPLY: 'Supply', WAIT: 'Wait', AVOID: 'Avoid' };
+const apr = new Intl.NumberFormat('en-US', { style: 'percent', maximumFractionDigits: 2, minimumFractionDigits: 2 });
+const usd = new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD', maximumFractionDigits: 0 });
+const shortUsd = new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD', notation: 'compact', maximumFractionDigits: 2 });
+const date = new Intl.DateTimeFormat('en-GB', { timeZone: 'UTC', day: 'numeric', month: 'short', year: 'numeric' });
+const time = new Intl.DateTimeFormat('en-GB', { timeZone: 'UTC', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
+const text = (id, value) => { document.getElementById(id).textContent = value; };
+let fullRequest;
+
+function showBadge(element, verdict) {
+  element.dataset.label = verdict;
+  element.textContent = labels[verdict];
+}
+
+function showApr(id, value) {
+  const element = document.getElementById(id);
+  element.dataset.negative = Number.isFinite(value) && value < 0;
+  element.textContent = Number.isFinite(value) ? apr.format(value / 100) : '—';
+}
+
+function showPool(pool, offer) {
+  for (const button of list.querySelectorAll('button')) {
+    button.setAttribute('aria-pressed', String(button.dataset.pool === pool.poolId));
+  }
+  text('pool-id', `${pool.poolId} · ${String(pool.version ?? '').toUpperCase()}`);
+  text('pool-title', pool.pair);
+  showBadge(document.getElementById('verdict-label'), pool.verdict);
+  text('reason', pool.reason);
+  showApr('apr-30', pool.apr30);
+  showApr('apr-60', pool.apr60);
+  text('liquidity', Number.isFinite(pool.liquidityUsd) ? shortUsd.format(pool.liquidityUsd) : '—');
+  document.getElementById('liquidity').title = Number.isFinite(pool.liquidityUsd) ? usd.format(pool.liquidityUsd) : '';
+  text('window-end', Number.isFinite(Date.parse(pool.windowEnd)) ? `${date.format(new Date(pool.windowEnd))} UTC` : '—');
+  text('scored-at', `${time.format(new Date(pool.scoredAt))} UTC`);
+  const target = new URL(offer.path, window.location.origin);
+  target.searchParams.set('asset', pool.poolId);
+  text('command', `GET ${target.pathname}${target.search}`);
+  fullRequest = `curl -i '${target.href}'`;
+  copy.textContent = 'Copy request';
+  copyStatus.textContent = '';
+}
+
+function makePoolButton(pool, offer) {
+  const button = document.createElement('button');
+  button.type = 'button';
+  button.dataset.pool = pool.poolId;
+  button.setAttribute('aria-pressed', 'false');
+  const identity = document.createElement('span');
+  const pair = document.createElement('span');
+  pair.className = 'pool-name';
+  pair.textContent = pool.pair;
+  const version = document.createElement('span');
+  version.className = 'pool-version';
+  version.textContent = String(pool.version ?? '').toUpperCase();
+  identity.append(pair, version);
+  const badge = document.createElement('span');
+  badge.className = 'verdict-badge';
+  showBadge(badge, pool.verdict);
+  button.append(identity, badge);
+  button.addEventListener('click', () => showPool(pool, offer));
+  return button;
+}
+
+copy.addEventListener('click', async () => {
+  try {
+    await navigator.clipboard.writeText(fullRequest);
+    copy.textContent = 'Copied';
+    copyStatus.textContent = 'Request copied to clipboard';
+  } catch {
+    const selection = window.getSelection();
+    const range = document.createRange();
+    range.selectNodeContents(document.getElementById('command'));
+    selection.removeAllRanges();
+    selection.addRange(range);
+    copyStatus.textContent = 'Copy the selected request';
+  }
+});
+
+try {
+  const response = await fetch('/v1/pools');
+  if (!response.ok) throw new Error();
+  const { pools, offer } = await response.json();
+  if (!pools.length) {
+    status.textContent = 'No pool verdicts are available in this snapshot.';
+  } else {
+    const price = Number(offer.amountAtomic) / 1e6;
+    text('offer-price', `${price.toFixed(2)} testnet USDC`);
+    text('pool-count', pools.length);
+    list.replaceChildren(...pools.map(pool => makePoolButton(pool, offer)));
+    showPool(pools[0], offer);
+    document.getElementById('desk').hidden = false;
+    document.getElementById('snapshot').hidden = false;
+    status.hidden = true;
+  }
+} catch {
+  status.textContent = 'Saved verdicts are unavailable. Reload to try again.';
+}

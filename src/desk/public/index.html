@@ -1,0 +1,86 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#172520">
+  <title>HubX · Hedera liquidity desk</title>
+  <link rel="stylesheet" href="/desk-assets/desk.css">
+  <script src="/desk-assets/desk.js" type="module"></script>
+</head>
+<body>
+  <header class="masthead">
+    <div class="wrap masthead-inner">
+      <a class="wordmark" href="/" aria-label="HubX home"><span class="brand-mark" aria-hidden="true">H</span>HubX</a>
+      <div class="networks" aria-label="Networks">
+        <span><i class="dot" aria-hidden="true"></i> Mainnet data</span>
+        <span><i class="dot testnet" aria-hidden="true"></i> Testnet payments</span>
+      </div>
+    </div>
+  </header>
+
+  <main class="wrap">
+    <header class="intro">
+      <div>
+        <h1>Pool verdicts</h1>
+        <p>SaucerSwap liquidity routes scored against Hedera staking.</p>
+      </div>
+      <dl class="snapshot" id="snapshot" hidden>
+        <div><dt>History ends</dt><dd id="window-end"></dd></div>
+        <div><dt>Scored</dt><dd id="scored-at"></dd></div>
+      </dl>
+    </header>
+
+    <p id="status" class="load-status" role="status">Loading saved verdicts…</p>
+    <div class="desk-layout" id="desk" hidden>
+      <aside class="pool-panel" aria-labelledby="pools-heading">
+        <header class="panel-heading"><h2 id="pools-heading">SaucerSwap pools</h2><span id="pool-count"></span></header>
+        <div class="pool-list" id="pool-list"></div>
+      </aside>
+
+      <div class="details">
+        <section class="verdict-panel" aria-labelledby="pool-title">
+          <header class="pool-header">
+            <div>
+              <p id="pool-id" class="code"></p>
+              <h2 id="pool-title"></h2>
+            </div>
+            <span id="verdict-label" class="verdict-badge"></span>
+          </header>
+          <p id="reason" class="reason"></p>
+
+          <dl class="metrics">
+            <div><dt>30-day net APR</dt><dd id="apr-30"></dd></div>
+            <div><dt>60-day net APR</dt><dd id="apr-60"></dd></div>
+            <div><dt>Pool liquidity</dt><dd id="liquidity"></dd></div>
+          </dl>
+          <p class="metric-note">APR estimates are relative to holding the pool tokens.</p>
+        </section>
+
+        <section class="request-panel" aria-labelledby="request-heading">
+          <div class="request-heading">
+            <h2 id="request-heading">Request the full verdict</h2>
+            <span id="offer-price"></span>
+          </div>
+          <div class="command">
+            <code id="command"></code>
+            <button id="copy" type="button">Copy request</button>
+          </div>
+          <span id="copy-status" class="sr-only" role="status"></span>
+        </section>
+      </div>
+    </div>
+
+    <section class="proof" aria-labelledby="proof-heading">
+      <div>
+        <h2 id="proof-heading">Verified testnet purchase</h2>
+        <p>SAUCE/HBAR V2 returned <strong>Top pick</strong> for 0.01 USDC. HCS message #1 records the verdict and payment.</p>
+      </div>
+      <div class="proof-links">
+        <a href="https://hashscan.io/testnet/transaction/0.0.9185802-1796447868-940891246" target="_blank" rel="noopener">Payment on HashScan <span aria-hidden="true">↗</span></a>
+        <a href="https://hashscan.io/testnet/transaction/0.0.11727475-1796447878-666354604" target="_blank" rel="noopener">HCS on HashScan <span aria-hidden="true">↗</span></a>
+      </div>
+    </section>
+  </main>
+</body>
+</html>
