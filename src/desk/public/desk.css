@@ -702,3 +702,16 @@ a { color: inherit; }
   .topbar { margin: 10px 12px 0; top: 10px; border-radius: 22px; padding-left: 14px; }
   .desk-footer::after { font-size: clamp(64px, 22vw, 120px); }
 }
+
+/* ---- Mobile track fix: never let a grid/flex track exceed the viewport ---- */
+.app-shell > * { min-width: 0; }
+.main-col > .wrap > * { min-width: 0; }
+body { overflow-x: clip; }
+@media (max-width: 920px) {
+  .app-shell { grid-template-columns: minmax(0, 1fr); }
+  .masthead, .main-col, .rail-nav, .masthead-inner { min-width: 0; }
+}
+@media (max-width: 640px) {
+  .main-col > .wrap { width: min(100% - 28px, 1080px); }
+  .pool-list .grp-label { flex: none; align-self: center; }
+}
