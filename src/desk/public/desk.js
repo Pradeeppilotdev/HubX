@@ -111,6 +111,10 @@ async function loadBooks(ledger) {
     text('books-executed', String(executed));
     text('books-net', usdc(feeIn - costOut));
     text('books-trades', `Trader-agent trades: ${executed} executed · ${rejected} rejected by guardrails · ${events.length} ledger events read live from HCS.`);
+    text('kpi-calls-value', String(calls));
+    text('kpi-calls-sub', `${usdc(feeIn)} fee_in revenue`);
+    text('kpi-ledger-value', String(events.length));
+    text('kpi-ledger-sub', `${executed} executed · ${rejected} blocked`);
     const list = document.getElementById('books-list');
     list.replaceChildren(...events.slice(0, 6).map((event) => {
       const item = document.createElement('li');
@@ -137,6 +141,12 @@ try {
     text('pool-count', pools.length);
     list.replaceChildren(...pools.map(pool => makePoolButton(pool, offer)));
     showPool(pools[0], offer);
+    const topPool = pools.find((pool) => pool.verdict === 'TOP_PICK') || pools[0];
+    const verdictCounts = pools.reduce((counts, pool) => ({ ...counts, [pool.verdict]: (counts[pool.verdict] || 0) + 1 }), {});
+    text('kpi-top-value', topPool.pair);
+    text('kpi-top-sub', `${topPool.verdict} · ${topPool.apr30 != null ? `${topPool.apr30.toFixed(1)}% net APR (30d)` : '—'}`);
+    text('kpi-routes-value', String(pools.length));
+    text('kpi-routes-sub', `${verdictCounts.TOP_PICK || 0} top pick · ${verdictCounts.SUPPLY || 0} supply · ${verdictCounts.AVOID || 0} avoid`);
     document.getElementById('desk').hidden = false;
     document.getElementById('snapshot').hidden = false;
     status.hidden = true;
