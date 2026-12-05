@@ -130,7 +130,7 @@ function renderBestCard() {
   badge.dataset.label = top.verdict;
   badge.textContent = labels[top.verdict] || top.verdict;
   text('best-name', `${top.pair}${top.version ? ` ${String(top.version).toUpperCase()}` : ''}`);
-  text('best-apr', top.apr30 != null ? `${top.apr30.toFixed(1)}%` : '—');
+  text('best-apr', top.apr30 != null ? `${top.apr30.toFixed(2)}%` : '—');
   byId('best-card').hidden = false;
 }
 
@@ -219,7 +219,10 @@ function ledgerPresent(event) {
     badge = details.status === 'EXECUTED' ? 'Executed' : 'Rejected';
     badgeLabel = details.status === 'EXECUTED' ? 'TOP_PICK' : 'AVOID';
   }
-  const sub = [event.type, kind, details.poolId].filter(Boolean).join(' · ');
+  const typeWord = event.type === 'fee_in' ? 'earned' : event.type === 'cost_out' ? 'spent'
+    : event.type === 'trade' ? String(details.status ?? 'trade').toLowerCase()
+    : event.type === 'call' ? 'called' : event.type;
+  const sub = [typeWord, kind ? kind.replaceAll('_', ' ') : '', details.poolId].filter(Boolean).join(' · ');
   return { title, badge, badgeLabel, sub };
 }
 
@@ -265,8 +268,15 @@ function renderDailyChart(events, asset) {
   }
   const chart = byId('books-chart');
   const caption = byId('books-chart-caption');
-  const days = [...byDay.entries()].sort((a, b) => a[0].localeCompare(b[0])).slice(-7);
-  if (!days.length) {
+  const activeDays = byDay.size;
+  const today = new Date();
+  today.setUTCHours(0, 0, 0, 0);
+  const days = [];
+  for (let i = 6; i >= 0; i--) {
+    const iso = new Date(today.getTime() - i * 86400000).toISOString().slice(0, 10);
+    days.push([iso, byDay.get(iso) || { fee: 0n, cost: 0n }]);
+  }
+  if (!activeDays) {
     chart.replaceChildren();
     chart.textContent = 'No daily ledger entries yet.';
     if (caption) caption.textContent = '—';
@@ -295,7 +305,7 @@ function renderDailyChart(events, asset) {
     col.append(bars, label);
     return col;
   }));
-  if (caption) caption.textContent = `${days.length} day${days.length === 1 ? '' : 's'} · earned ${usdc(totalFee)} · spent ${usdc(totalCost)}`;
+  if (caption) caption.textContent = `${activeDays} active day${activeDays === 1 ? '' : 's'} · earned ${usdc(totalFee)} · spent ${usdc(totalCost)}`;
   text('books-chart-range', `${fmtDay(days[0][0])} – ${fmtDay(days.at(-1)[0])} UTC`);
 }
 
@@ -332,9 +342,11 @@ async function loadBooks(ledger) {
     text('books-net', usdc(feeIn - costOut));
     text('books-trades', `Trader-agent trades: ${executed} executed · ${rejected} rejected by guardrails · ${events.length} ledger events read live from HCS.`);
     text('kpi-calls-value', String(calls));
-    text('kpi-calls-sub', `${usdc(feeIn)} fee_in revenue`);
+    text('kpi-calls-sub', `${usdc(feeIn)} earned in fees`);
     text('kpi-ledger-value', String(events.length));
-    text('kpi-ledger-sub', `${executed} executed · ${rejected} blocked`);
+    text('kpi-ledger-sub', 'events read live from HCS');
+    text('kpi-blocked-value', String(rejected));
+    text('kpi-blocked-sub', 'refused by guardrails');
     const list = document.getElementById('books-list');
     list.replaceChildren(...events.slice(0, 6).map(makeLedgerItem));
     renderDailyChart(events, ledger.asset);
@@ -363,12 +375,9 @@ try {
     renderDistribution(pools);
     renderBestCard();
     showPool(pools[0], offer);
-    const topPool = pools.find((pool) => pool.verdict === 'TOP_PICK') || pools[0];
     const verdictCounts = pools.reduce((counts, pool) => ({ ...counts, [pool.verdict]: (counts[pool.verdict] || 0) + 1 }), {});
-    text('kpi-top-value', topPool.pair);
-    text('kpi-top-sub', `${topPool.verdict} · ${topPool.apr30 != null ? `${topPool.apr30.toFixed(1)}% net APR (30d)` : '—'}`);
     text('kpi-routes-value', String(pools.length));
-    text('kpi-routes-sub', `${verdictCounts.TOP_PICK || 0} top pick · ${verdictCounts.SUPPLY || 0} supply · ${verdictCounts.AVOID || 0} avoid`);
+    text('kpi-routes-sub', `${verdictCounts.TOP_PICK || 0} top pick · ${verdictCounts.SUPPLY || 0} supply · ${verdictCounts.WAIT || 0} wait · ${verdictCounts.AVOID || 0} avoid`);
     document.getElementById('desk').hidden = false;
     document.getElementById('snapshot').hidden = false;
     status.hidden = true;
@@ -730,11 +739,6 @@ async function reloadPools() {
     renderDistribution(pools);
     renderBestCard();
     if (pools[0]) showPool(pools[0], offer);
-    const topPool = pools.find((pool) => pool.verdict === 'TOP_PICK') || pools[0];
-    if (topPool) {
-      text('kpi-top-value', topPool.pair);
-      text('kpi-top-sub', `${topPool.verdict} · ${topPool.apr30 != null ? `${topPool.apr30.toFixed(1)}% net APR (30d)` : '—'}`);
-    }
     text('kpi-routes-value', String(pools.length));
   } catch { /* keep current list */ }
 }

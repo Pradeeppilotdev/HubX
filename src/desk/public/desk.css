@@ -787,3 +787,32 @@ html { scroll-behavior: smooth; }
 
 /* Ledger feed note */
 .feed-note { margin: 0 0 8px; font-size: 12px; color: color-mix(in srgb, var(--code-fg) 62%, transparent); }
+
+/* ---- Critique pass: violet signature ring, real agent sidebar card, no wordmark, tighter type ---- */
+:root { --ring: #7c3aed; }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) { --ring: #a78bfa; } }
+:root[data-theme="dark"] { --ring: #a78bfa; }
+
+.agent-card { border: 1px solid var(--glass-border); border-radius: calc(var(--radius) - 2px); background: var(--card); padding: 12px; box-shadow: 0 1px 2px rgb(16 24 40 / 0.05); }
+.agent-card .rail-id-label { display: flex; align-items: center; gap: 7px; margin: 0 0 8px; }
+.live-dot { width: 7px; height: 7px; border-radius: 50%; background: #059669; box-shadow: 0 0 0 0 rgb(5 150 105 / 0.45); animation: hubx-live-pulse 2.2s ease-out infinite; }
+@keyframes hubx-live-pulse { 0% { box-shadow: 0 0 0 0 rgb(5 150 105 / 0.45); } 70% { box-shadow: 0 0 0 6px transparent; } 100% { box-shadow: 0 0 0 0 transparent; } }
+.agent-id-link { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; padding: 7px 2px; border-top: 1px solid var(--border); text-decoration: none; }
+.agent-id-link span { font-size: 11.5px; color: var(--muted-foreground); }
+.agent-id-link strong { font: 600 11.5px var(--mono); color: var(--foreground); white-space: nowrap; }
+.agent-id-link:hover strong { text-decoration: underline; text-underline-offset: 3px; }
+
+/* Footer wordmark removed (cliffhanger cliché) — slim sign-off instead */
+.desk-footer { margin-bottom: 42px; padding-bottom: 0; }
+.desk-footer::after { content: none; }
+
+/* Stronger section hierarchy */
+.panel-heading h2, .books-head h2, .proof-sec > h2, .ask-panel .books-head h2 { font-size: 16px; letter-spacing: -0.015em; }
+.intro { padding-top: 22px; }
+
+/* Ask anchor lands below the floating pill */
+#ask { scroll-margin-top: 112px; }
+
+/* Daily chart: wider bars on a real 7-day axis */
+.chart-bar { width: 13px; }
+.books-chart { min-height: 118px; }
