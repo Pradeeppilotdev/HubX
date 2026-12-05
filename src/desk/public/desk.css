@@ -600,3 +600,105 @@ a { color: inherit; }
 :root[data-theme="dark"] .main-col {
   background: linear-gradient(180deg, rgb(139 92 246 / 0.075), rgb(139 92 246 / 0.02) 340px, transparent 580px), var(--card);
 }
+
+/* ---- Postmoderno layer: glowing navy canvas, pill nav, serif display, wordmark ---- */
+:root { --wordmark-a: rgb(24 24 27 / 0.13); --wordmark-b: rgb(24 24 27 / 0.015); }
+
+/* Serif display headline (editorial contrast, like the reference site) */
+.intro h1 {
+  font-family: "Instrument Serif", Georgia, serif;
+  font-weight: 400;
+  font-size: clamp(40px, 5.4vw, 58px);
+  letter-spacing: -0.015em;
+  line-height: 1.04;
+}
+.intro { padding-top: 26px; }
+.how-line { font-family: var(--mono); font-size: 12px; letter-spacing: 0.01em; }
+
+/* Floating pill topbar with specular top edge */
+.topbar {
+  margin: 14px 18px 0;
+  top: 14px;
+  padding: 9px 10px 9px 18px;
+  border: 1px solid var(--glass-border);
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--card) 84%, transparent);
+  box-shadow: 0 1px 2px rgb(16 24 40 / 0.05), 0 14px 34px rgb(16 24 40 / 0.07);
+}
+.topbar::after {
+  content: "";
+  position: absolute;
+  top: 0;
+  left: 14%;
+  right: 14%;
+  height: 1px;
+  background: linear-gradient(90deg, transparent, color-mix(in srgb, var(--foreground) 32%, transparent), transparent);
+  pointer-events: none;
+}
+
+/* Best-route card: soft violet wash from the top-right */
+.best-card {
+  background: radial-gradient(460px 220px at 92% -12%, rgb(139 92 246 / 0.13), transparent 62%), var(--glass);
+}
+
+/* Giant gradient wordmark footer (clipped by the app frame) */
+.desk-footer { overflow: hidden; margin-bottom: 0; padding-bottom: 20px; }
+.desk-footer::after {
+  content: "HubX";
+  display: block;
+  margin: 28px 0 -16px;
+  font-size: clamp(88px, 15vw, 210px);
+  line-height: 0.78;
+  font-weight: 700;
+  letter-spacing: -0.045em;
+  text-align: center;
+  background: linear-gradient(180deg, var(--wordmark-a), var(--wordmark-b));
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  user-select: none;
+  pointer-events: none;
+}
+
+/* Dark mode: indigo-violet glow canvas (visible at top, fades down the page) */
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --glow-a: rgb(139 92 246 / 0.17);
+    --glow-b: rgb(99 102 241 / 0.12);
+    --glow-c: rgb(192 132 252 / 0.09);
+    --wordmark-a: rgb(167 139 250 / 0.50);
+    --wordmark-b: rgb(99 102 241 / 0.04);
+  }
+  :root:not([data-theme="light"]) .main-col {
+    background:
+      radial-gradient(760px 460px at 88% -6%, rgb(139 92 246 / 0.16), transparent 62%),
+      radial-gradient(640px 420px at 4% -4%, rgb(99 102 241 / 0.11), transparent 60%),
+      linear-gradient(180deg, rgb(139 92 246 / 0.045), transparent 380px),
+      var(--card);
+  }
+  :root:not([data-theme="light"]) .masthead {
+    background: linear-gradient(180deg, rgb(139 92 246 / 0.07), transparent 42%), var(--sidebar-bg);
+  }
+}
+:root[data-theme="dark"] {
+  --glow-a: rgb(139 92 246 / 0.17);
+  --glow-b: rgb(99 102 241 / 0.12);
+  --glow-c: rgb(192 132 252 / 0.09);
+  --wordmark-a: rgb(167 139 250 / 0.50);
+  --wordmark-b: rgb(99 102 241 / 0.04);
+}
+:root[data-theme="dark"] .main-col {
+  background:
+    radial-gradient(760px 460px at 88% -6%, rgb(139 92 246 / 0.16), transparent 62%),
+    radial-gradient(640px 420px at 4% -4%, rgb(99 102 241 / 0.11), transparent 60%),
+    linear-gradient(180deg, rgb(139 92 246 / 0.045), transparent 380px),
+    var(--card);
+}
+:root[data-theme="dark"] .masthead {
+  background: linear-gradient(180deg, rgb(139 92 246 / 0.07), transparent 42%), var(--sidebar-bg);
+}
+
+@media (max-width: 640px) {
+  .topbar { margin: 10px 12px 0; top: 10px; border-radius: 22px; padding-left: 14px; }
+  .desk-footer::after { font-size: clamp(64px, 22vw, 120px); }
+}
