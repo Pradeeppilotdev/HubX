@@ -858,3 +858,36 @@ html { scroll-behavior: smooth; }
   background-clip: initial;
   color: var(--muted-foreground);
 }
+
+/* ---- HX mark + logo hover life + filled sidebar bottom ---- */
+.brand-mark svg { width: 20px; height: 20px; transition: transform .35s cubic-bezier(.34, 1.56, .64, 1); }
+.brand-mark svg path { fill: none; stroke: var(--primary-foreground); stroke-width: 3.4; stroke-linecap: round; stroke-linejoin: round; }
+.wordmark:hover .brand-mark { filter: brightness(1.28); animation: hubx-logo-pop .55s cubic-bezier(.34, 1.56, .64, 1) both; }
+.wordmark:hover .brand-mark svg { transform: rotate(-5deg) scale(1.08); }
+.wordmark:active .brand-mark { animation: hubx-wiggle .34s ease; }
+@keyframes hubx-logo-pop {
+  0% { transform: scale(1) rotate(0deg); }
+  40% { transform: scale(1.14) rotate(-5deg); }
+  70% { transform: scale(1.04) rotate(2deg); }
+  100% { transform: scale(1.06) rotate(0deg); }
+}
+
+.rail-nav { gap: 5px; }
+.rail-nav a { padding: 11px 12px; }
+.sidebar-bottom { margin-top: auto; display: grid; gap: 16px; }
+.sidebar-bottom .rail-id { margin-top: 0; }
+.rail-quick a {
+  display: flex; align-items: baseline; justify-content: space-between; gap: 10px;
+  padding: 10px 12px; margin-bottom: 8px;
+  border: 1px solid var(--border); border-radius: 10px; background: var(--card);
+  color: var(--foreground); font-size: 13px; font-weight: 600; text-decoration: none;
+  transition: border-color .15s, transform .15s;
+}
+.rail-quick a:hover { border-color: var(--ring); transform: translateY(-1px); }
+.rail-quick a strong { font: 600 11px var(--mono); color: var(--muted-foreground); }
+.rail-quick .rail-group { margin-bottom: 9px; }
+
+@media (max-width: 920px) {
+  .sidebar-bottom { margin-top: 0; display: contents; }
+  .rail-quick { display: none; }
+}

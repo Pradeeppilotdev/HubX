@@ -848,7 +848,7 @@ for (const button of document.querySelectorAll('[data-risk]')) {
   });
 }
 
-for (const link of document.querySelectorAll('.rail-nav a[data-nav]')) {
+for (const link of document.querySelectorAll('a[data-nav]')) {
   link.addEventListener('click', () => {
     for (const candidate of document.querySelectorAll('.rail-nav a[data-nav]')) {
       candidate.setAttribute('aria-current', String(candidate === link));

@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#09090b">
-  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%2318181b'/%3E%3Ctext x='16' y='22' font-family='sans-serif' font-size='16' font-weight='700' fill='%23fafafa' text-anchor='middle'%3EH%3C/text%3E%3C/svg%3E">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%2317121f'/%3E%3Cpath d='M8 7v18M8 16h6M15 7l9 18M24 7l-9 18' stroke='white' stroke-width='3.4' stroke-linecap='round' fill='none'/%3E%3C/svg%3E">
   <title>HubX · Hedera liquidity desk</title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -16,7 +16,7 @@
   <div class="app-shell">
   <header class="masthead">
     <div class="masthead-inner">
-      <a class="wordmark" href="/" aria-label="HubX home"><span class="brand-mark" aria-hidden="true">H</span>HubX</a>
+      <a class="wordmark" href="/" aria-label="HubX home"><span class="brand-mark" aria-hidden="true"><svg viewBox="0 0 32 32"><path d="M8 7v18M8 16h6M15 7l9 18M24 7l-9 18"/></svg></span>HubX</a>
       <nav class="rail-nav" aria-label="Desk sections">
         <p class="rail-group">Desk</p>
         <a href="#desk" data-nav="verdicts"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m12 2 9 4.9-9 4.9-9-4.9L12 2Z"/><path d="m3 11.9 9 4.9 9-4.9"/><path d="m3 16.9 9 4.9 9-4.9"/></svg>Verdicts</a>
@@ -29,11 +29,19 @@
         <span><i class="dot" aria-hidden="true"></i> Mainnet data</span>
         <span><i class="dot testnet" aria-hidden="true"></i> Testnet payments</span>
       </div>
+      <div class="sidebar-bottom">
+        <div class="rail-quick">
+          <p class="rail-group">Quick actions</p>
+          <a href="#desk" data-nav="verdicts"><span>Buy a verdict</span><strong>0.01 USDC</strong></a>
+          <a href="#ask" data-nav="ask"><span>Ask the desk</span><strong>x402</strong></a>
+          <a href="https://hashscan.io/testnet/topic/0.0.11740064" target="_blank" rel="noopener"><span>Ledger topic</span><strong>↗</strong></a>
+        </div>
       <div class="rail-id agent-card">
         <p class="rail-id-label">Agent identity <span class="live-dot" role="img" aria-label="online"></span></p>
         <a class="agent-id-link" href="https://sepolia.app.ens.domains/hubxdesk.eth" target="_blank" rel="noopener"><span>ENS name</span><strong>hubxdesk.eth ↗</strong></a>
         <a class="agent-id-link" href="https://hashscan.io/testnet/contract/0.0.7919997" target="_blank" rel="noopener"><span>ERC-8004 agent</span><strong>#319 ↗</strong></a>
         <a class="agent-id-link" href="https://hashscan.io/testnet/topic/0.0.11740064" target="_blank" rel="noopener"><span>HCS ledger</span><strong>0.0.11740064 ↗</strong></a>
+      </div>
       </div>
     </div>
   </header>
