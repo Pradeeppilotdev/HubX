@@ -81,6 +81,19 @@ USD volume. A quiet day has zero volume. If only some swaps are priced, volume
 is the subtotal of priced swaps. The command exits with an error when it
 can't exhaust a Mirror Node segment, so a truncated window never yields a report.
 
+## Score Hedera liquidity routes
+
+From the HubX root, score the completed V2 backfill.
+
+```sh
+node routes/run.js --input market-backfill-v2.json
+```
+
+The scorer combines the saved LARI epoch with 30- and 60-day pool history and
+live Hedera evidence. It writes `routes/out/routes.json` and
+`routes/out/REPORT.md`. See [the route engine guide](routes/README.md) for
+verdict rules and data limitations.
+
 ## Technical references
 
 - [ETHGlobal Agentic Markets prize resources](https://ethglobal.com/events/agenticmarkets/prizes/)
