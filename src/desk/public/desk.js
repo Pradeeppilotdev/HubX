@@ -9,7 +9,28 @@ const shortUsd = new Intl.NumberFormat('en-US', { style: 'currency', currency: '
 const date = new Intl.DateTimeFormat('en-GB', { timeZone: 'UTC', day: 'numeric', month: 'short', year: 'numeric' });
 const time = new Intl.DateTimeFormat('en-GB', { timeZone: 'UTC', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
 const text = (id, value) => { document.getElementById(id).textContent = value; };
+const byId = (id) => document.getElementById(id);
 let fullRequest;
+let currentPools = [];
+let currentOffer = null;
+let topPoolGlobal = null;
+let poolFilter = 'all';
+let poolQuery = '';
+
+let storedTheme = null;
+try { storedTheme = localStorage.getItem('hubx-theme'); } catch { storedTheme = null; }
+if (storedTheme === 'dark' || storedTheme === 'light') document.documentElement.dataset.theme = storedTheme;
+const themeToggle = byId('theme-toggle');
+if (themeToggle) {
+  themeToggle.checked = document.documentElement.dataset.theme
+    ? document.documentElement.dataset.theme === 'dark'
+    : typeof window.matchMedia === 'function' && window.matchMedia('(prefers-color-scheme: dark)').matches;
+  themeToggle.addEventListener('change', () => {
+    const mode = themeToggle.checked ? 'dark' : 'light';
+    document.documentElement.dataset.theme = mode;
+    try { localStorage.setItem('hubx-theme', mode); } catch { /* private mode */ }
+  });
+}
 
 function showBadge(element, verdict) {
   element.dataset.label = verdict;
@@ -65,6 +86,66 @@ function makePoolButton(pool, offer) {
   return button;
 }
 
+const VERDICT_ORDER = ['TOP_PICK', 'SUPPLY', 'WAIT', 'AVOID'];
+const VERDICT_LABELS = { TOP_PICK: 'Top pick', SUPPLY: 'Supply', WAIT: 'Wait', AVOID: 'Avoid' };
+
+function renderDistribution(pools) {
+  const counts = new Map();
+  for (const pool of pools) counts.set(pool.verdict, (counts.get(pool.verdict) || 0) + 1);
+  const keys = [...VERDICT_ORDER.filter((v) => counts.has(v)), ...[...counts.keys()].filter((v) => !VERDICT_ORDER.includes(v))];
+  text('dist-title', `All ${pools.length} pools`);
+  byId('dist-legend').replaceChildren(...keys.map((v) => {
+    const span = document.createElement('span');
+    const dot = document.createElement('i');
+    dot.className = 'dist-dot';
+    dot.dataset.label = VERDICT_ORDER.includes(v) ? v : 'OTHER';
+    dot.setAttribute('aria-hidden', 'true');
+    span.append(dot, document.createTextNode(`${counts.get(v)} ${(VERDICT_LABELS[v] || v).toLowerCase()}`));
+    return span;
+  }));
+  byId('dist-bar').replaceChildren(...keys.map((v) => {
+    const seg = document.createElement('span');
+    seg.dataset.label = VERDICT_ORDER.includes(v) ? v : 'OTHER';
+    seg.style.flexGrow = String(counts.get(v));
+    return seg;
+  }));
+}
+
+function renderBestCard() {
+  const top = currentPools.find((pool) => pool.verdict === 'TOP_PICK') || currentPools[0];
+  if (!top) return;
+  topPoolGlobal = top;
+  const badge = byId('best-badge');
+  badge.dataset.label = top.verdict;
+  badge.textContent = labels[top.verdict] || top.verdict;
+  text('best-name', `${top.pair}${top.version ? ` ${String(top.version).toUpperCase()}` : ''}`);
+  text('best-apr', top.apr30 != null ? `${top.apr30.toFixed(1)}%` : '—');
+  byId('best-card').hidden = false;
+}
+
+function renderPoolList() {
+  const filtered = currentPools.filter((pool) => (poolFilter === 'all' || pool.verdict === poolFilter)
+    && `${pool.pair} ${pool.version ?? ''} ${pool.poolId}`.toLowerCase().includes(poolQuery));
+  const groups = [...VERDICT_ORDER.filter((v) => filtered.some((pool) => pool.verdict === v)),
+    ...new Set(filtered.map((pool) => pool.verdict).filter((v) => !VERDICT_ORDER.includes(v)))];
+  const nodes = [];
+  for (const verdict of groups) {
+    const heading = document.createElement('p');
+    heading.className = 'grp-label';
+    heading.textContent = labels[verdict] || verdict;
+    nodes.push(heading);
+    for (const pool of filtered.filter((entry) => entry.verdict === verdict)) nodes.push(makePoolButton(pool, currentOffer));
+  }
+  if (!nodes.length) {
+    const empty = document.createElement('p');
+    empty.className = 'grp-label';
+    empty.textContent = 'No pools match';
+    nodes.push(empty);
+  }
+  byId('pool-list').replaceChildren(...nodes);
+  text('pool-count', `${filtered.length}/${currentPools.length}`);
+}
+
 copy.addEventListener('click', async () => {
   try {
     await navigator.clipboard.writeText(fullRequest);
@@ -79,6 +160,80 @@ copy.addEventListener('click', async () => {
     copyStatus.textContent = 'Copy the selected request';
   }
 });
+
+byId('best-card').addEventListener('click', () => {
+  if (!topPoolGlobal || !currentOffer) return;
+  showPool(topPoolGlobal, currentOffer);
+  byId('desk').scrollIntoView({ behavior: 'smooth', block: 'start' });
+});
+
+byId('pool-search').addEventListener('input', (event) => {
+  poolQuery = event.target.value.trim().toLowerCase();
+  renderPoolList();
+});
+
+for (const button of document.querySelectorAll('[data-pool-filter]')) {
+  button.addEventListener('click', () => {
+    poolFilter = button.dataset.poolFilter;
+    for (const candidate of document.querySelectorAll('[data-pool-filter]')) {
+      candidate.setAttribute('aria-pressed', String(candidate === button));
+    }
+    renderPoolList();
+  });
+}
+
+function ledgerPresent(event) {
+  const details = event.details ?? {};
+  const kind = details.kind ?? '';
+  let title = 'Ledger event';
+  let badge = 'Event';
+  let badgeLabel = 'WAIT';
+  if (event.type === 'fee_in') {
+    title = kind === 'ask_sale' ? 'Ask answered' : kind === 'lane_sale' ? 'Lane verdict sold' : kind === 'market_brief_sale' ? 'Market brief sold' : 'Verdict sold';
+    badge = 'Fee in';
+    badgeLabel = 'SUPPLY';
+  } else if (event.type === 'cost_out') {
+    title = kind === 'inference_purchase' ? 'Inference purchased'
+      : kind === 'verdict_purchase' ? 'Verdict purchased'
+      : kind === 'price_feed_purchase' ? 'Price feed purchased'
+      : (kind ? kind.replaceAll('_', ' ').replace(/\b\w/g, (c) => c.toUpperCase()) : 'Purchase');
+    badge = 'Cost out';
+    badgeLabel = 'WAIT';
+  } else if (event.type === 'call') {
+    title = details.verdict ? `Verdict called · ${details.verdict}` : 'Verdict called';
+    badge = 'Call';
+    badgeLabel = details.verdict || 'WAIT';
+  } else if (event.type === 'trade') {
+    title = details.status === 'EXECUTED' ? 'Trade executed' : 'Trade rejected';
+    badge = details.status === 'EXECUTED' ? 'Executed' : 'Rejected';
+    badgeLabel = details.status === 'EXECUTED' ? 'TOP_PICK' : 'AVOID';
+  }
+  const sub = [event.type, kind, details.poolId].filter(Boolean).join(' · ');
+  return { title, badge, badgeLabel, sub };
+}
+
+function makeLedgerItem(event) {
+  const { title, badge, badgeLabel, sub } = ledgerPresent(event);
+  const item = document.createElement('li');
+  item.className = 'feed-item';
+  const seq = document.createElement('span');
+  seq.className = 'feed-seq';
+  seq.textContent = `#${event.sequence}`;
+  const main = document.createElement('span');
+  main.className = 'feed-main';
+  const strong = document.createElement('b');
+  strong.textContent = title;
+  const subEl = document.createElement('span');
+  subEl.className = 'feed-sub';
+  subEl.textContent = sub;
+  main.append(strong, subEl);
+  const badgeEl = document.createElement('span');
+  badgeEl.className = 'verdict-badge';
+  badgeEl.dataset.label = badgeLabel;
+  badgeEl.textContent = badge;
+  item.append(seq, main, badgeEl);
+  return item;
+}
 
 async function loadBooks(ledger) {
   if (!ledger?.topicId) return;
@@ -117,13 +272,7 @@ async function loadBooks(ledger) {
     text('kpi-ledger-value', String(events.length));
     text('kpi-ledger-sub', `${executed} executed · ${rejected} blocked`);
     const list = document.getElementById('books-list');
-    list.replaceChildren(...events.slice(0, 6).map((event) => {
-      const item = document.createElement('li');
-      const details = event.details ?? {};
-      const label = details.status ?? details.kind ?? details.verdict ?? '';
-      item.textContent = `#${event.sequence} ${event.type}${label ? ` · ${label}` : ''}${details.poolId ? ` · ${details.poolId}` : ''}`;
-      return item;
-    }));
+    list.replaceChildren(...events.slice(0, 6).map(makeLedgerItem));
   } catch {
     text('books-trades', 'Ledger books are unavailable right now; the HCS topic link above has the raw record.');
   }
@@ -139,8 +288,11 @@ try {
   } else {
     const price = Number(offer.amountAtomic) / 1e6;
     text('offer-price', `${price.toFixed(2)} testnet USDC`);
-    text('pool-count', pools.length);
-    list.replaceChildren(...pools.map(pool => makePoolButton(pool, offer)));
+    currentPools = pools;
+    currentOffer = offer;
+    renderPoolList();
+    renderDistribution(pools);
+    renderBestCard();
     showPool(pools[0], offer);
     const topPool = pools.find((pool) => pool.verdict === 'TOP_PICK') || pools[0];
     const verdictCounts = pools.reduce((counts, pool) => ({ ...counts, [pool.verdict]: (counts[pool.verdict] || 0) + 1 }), {});
@@ -164,7 +316,7 @@ const LANES = {
   price: { title: 'Price lane', url: '/v1/price/verdicts', period: 900, qualifies: ['BUY_ZONE', 'SHORT_ZONE'] },
   oracle: { title: 'Oracle lane', url: '/v1/oracle', period: 900, qualifies: ['OK', 'TIGHT', 'NONE'] },
 };
-const laneState = { screen: 'routes', risk: 'balanced', cache: {}, selected: {}, fetchedAt: {} };
+const laneState = { screen: 'routes', risk: 'balanced', cache: {}, selected: {}, fetchedAt: {}, query: '' };
 let ledgerTopicId = null;
 
 function shortAsset(asset) {
@@ -255,12 +407,23 @@ async function fetchLaneRows(lane) {
 }
 
 function renderLaneList(lane, changedKeys = new Set()) {
-  const list = byId('lane-list');
   const { rows } = laneState.cache[lane];
-  list.replaceChildren(...rows.slice(0, 60).map((row) => {
+  const query = laneState.query;
+  const visible = rows.filter((row) => !query || `${row.asset} ${row.label} ${row.key}`.toLowerCase().includes(query)).slice(0, 80);
+  const nodes = [];
+  let lastLabel = null;
+  for (const row of visible) {
+    if (row.label !== lastLabel) {
+      const heading = document.createElement('p');
+      heading.className = 'grp-label';
+      heading.textContent = row.label;
+      nodes.push(heading);
+      lastLabel = row.label;
+    }
     const button = document.createElement('button');
     button.type = 'button';
     button.className = changedKeys.has(row.key) ? 'lane-item pulse' : 'lane-item';
+    button.dataset.key = row.key;
     button.setAttribute('aria-pressed', String(laneState.selected[lane] === row.key));
     const name = document.createElement('span');
     name.className = 'lane-item-asset';
@@ -271,8 +434,15 @@ function renderLaneList(lane, changedKeys = new Set()) {
     badge.textContent = row.label;
     button.append(name, badge);
     button.addEventListener('click', () => selectLaneRow(lane, row.key));
-    return button;
-  }));
+    nodes.push(button);
+  }
+  if (!nodes.length) {
+    const empty = document.createElement('p');
+    empty.className = 'grp-label';
+    empty.textContent = 'No verdicts match';
+    nodes.push(empty);
+  }
+  byId('lane-list').replaceChildren(...nodes);
 }
 
 function renderLaneDetail(lane, row) {
@@ -356,9 +526,6 @@ function selectLaneRow(lane, key) {
   const { rows } = laneState.cache[lane] || { rows: [] };
   const row = rows.find((entry) => entry.key === key);
   if (!row) return;
-  for (const button of byId('lane-list').querySelectorAll('button')) {
-    button.setAttribute('aria-pressed', String(button.textContent.includes(row.asset)));
-  }
   renderLaneList(lane);
   renderLaneDetail(lane, row);
 }
@@ -454,9 +621,11 @@ async function reloadPools() {
     const response = await fetch(`/v1/pools?risk=${laneState.risk}`);
     if (!response.ok) return;
     const { pools, offer } = await response.json();
-    const list = byId('pool-list');
-    list.replaceChildren(...pools.map((pool) => makePoolButton(pool, offer)));
-    text('pool-count', String(pools.length));
+    currentPools = pools;
+    currentOffer = offer;
+    renderPoolList();
+    renderDistribution(pools);
+    renderBestCard();
     if (pools[0]) showPool(pools[0], offer);
     const topPool = pools.find((pool) => pool.verdict === 'TOP_PICK') || pools[0];
     if (topPool) {
@@ -518,11 +687,8 @@ async function pollFeed() {
     lastFeedSeq = maxSeq;
     const list = byId('books-list');
     for (const event of fresh) {
-      const item = document.createElement('li');
-      item.className = 'feed-in';
-      const details = event.details ?? {};
-      const label = details.status ?? details.kind ?? details.verdict ?? '';
-      item.textContent = `#${event.sequence} ${event.type}${label ? ` · ${label}` : ''}${details.poolId ? ` · ${details.poolId}` : ''}`;
+      const item = makeLedgerItem(event);
+      item.classList.add('feed-in');
       list.prepend(item);
     }
     while (list.children.length > 12) list.lastElementChild.remove();
@@ -552,5 +718,28 @@ for (const button of document.querySelectorAll('[data-risk]')) {
     if (laneState.screen !== 'routes') await showLaneScreen(laneState.screen);
   });
 }
+
+byId('lane-search').addEventListener('input', (event) => {
+  laneState.query = event.target.value.trim().toLowerCase();
+  if (laneState.screen !== 'routes' && laneState.cache[laneState.screen]) renderLaneList(laneState.screen);
+});
+
+const askInputById = byId('ask-question');
+const askCodeById = byId('ask-command');
+function renderAskCommand() {
+  const question = (askInputById.value || '').trim() || 'Where should I put 1 HBAR conservatively?';
+  const body = JSON.stringify({ question }).replaceAll("'", '');
+  askCodeById.textContent = `curl -i -X POST '${window.location.origin}/ask' -H 'content-type: application/json' -d '${body}'`;
+}
+askInputById.addEventListener('input', renderAskCommand);
+renderAskCommand();
+byId('ask-copy').addEventListener('click', async () => {
+  const button = byId('ask-copy');
+  try {
+    await navigator.clipboard.writeText(askCodeById.textContent);
+    button.textContent = 'Copied';
+    setTimeout(() => { button.textContent = 'Copy request'; }, 1500);
+  } catch { button.textContent = 'Select the text'; }
+});
 
 loadAllRoutes();

@@ -39,6 +39,7 @@
     <header class="topbar">
       <span class="crumb">HubX <span>/</span> Market desk</span>
       <span class="topbar-chips">
+        <label class="theme-toggle"><input type="checkbox" id="theme-toggle" aria-label="Switch between light and dark theme"><span>Dark</span></label>
         <a href="https://sepolia.app.ens.domains/hubxdesk.eth" target="_blank" rel="noopener">hubxdesk.eth</a>
         <span class="chip">ERC-8004 #319</span>
       </span>
@@ -56,6 +57,12 @@
     </header>
 
     <p class="how-line">Pay per call <span>→</span> evidence verdict <span>→</span> agent acts under guardrails. Every step on HCS.</p>
+
+    <button type="button" class="best-card" id="best-card" hidden>
+      <span class="best-main"><span class="best-label shimmer-text">Best route right now</span><span class="best-name" id="best-name">—</span></span>
+      <span class="best-num"><span class="best-apr" id="best-apr">—</span><span class="muted">net APR, 30 days</span></span>
+      <span class="verdict-badge" id="best-badge" data-label="TOP_PICK">Top pick</span>
+    </button>
 
     <section class="kpis" aria-label="Key numbers">
       <div class="kpi"><dt>Top pick</dt><dd id="kpi-top-value">—</dd><p id="kpi-top-sub">Loading…</p></div>
@@ -79,9 +86,21 @@
     </div>
 
     <div id="screen-routes">
+      <div class="dist-head"><h2 id="dist-title">All pools</h2><div class="dist-legend" id="dist-legend"></div></div>
+      <div class="dist-bar" id="dist-bar" aria-hidden="true"></div>
     <div class="desk-layout" id="desk" hidden>
       <aside class="pool-panel" aria-labelledby="pools-heading">
         <header class="panel-heading"><h2 id="pools-heading">SaucerSwap pools</h2><span id="pool-count"></span></header>
+        <div class="pool-tools">
+          <input class="pool-search" id="pool-search" type="search" placeholder="Search pools" aria-label="Search pools">
+          <div class="filter-chips" role="group" aria-label="Filter pools by verdict">
+            <button type="button" data-pool-filter="all" aria-pressed="true">All</button>
+            <button type="button" data-pool-filter="TOP_PICK" aria-pressed="false">Top pick</button>
+            <button type="button" data-pool-filter="SUPPLY" aria-pressed="false">Supply</button>
+            <button type="button" data-pool-filter="WAIT" aria-pressed="false">Wait</button>
+            <button type="button" data-pool-filter="AVOID" aria-pressed="false">Avoid</button>
+          </div>
+        </div>
         <div class="pool-list" id="pool-list"></div>
       </aside>
 
@@ -132,16 +151,24 @@
     <div id="screen-lane" hidden>
       <div class="lane-screen-head">
         <h2 id="lane-title">Lane</h2>
-        <span id="lane-updated" class="metric-note" role="status"></span>
+        <span class="lane-head-meta"><span id="lane-status" class="metric-note" role="status"></span><span id="lane-updated" class="metric-note" role="status"></span></span>
       </div>
       <div id="lane-banner" class="lane-banner" hidden></div>
       <div class="lane-grid">
         <aside class="panel lane-list-panel" aria-label="Lane items">
+          <input class="pool-search lane-search" id="lane-search" type="search" placeholder="Search this lane" aria-label="Search this lane">
           <div class="lane-list" id="lane-list"></div>
         </aside>
         <section class="panel lane-detail" id="lane-detail" aria-live="polite"></section>
       </div>
     </div>
+
+    <section class="ask-panel" aria-labelledby="ask-heading">
+      <div class="books-head"><h2 id="ask-heading">Ask the desk</h2><span class="ask-price">0.05 USDC · paid x402</span></div>
+      <p class="books-note">A natural-language question, answered only from the live lane verdicts above. The model may cite verdict ids that exist — never invent one — and a deterministic answer covers it when the model is unavailable. Buyers pay via any x402 client; try the request:</p>
+      <input class="pool-search ask-input" id="ask-question" type="text" value="Where should I put 1 HBAR conservatively?" aria-label="Question for the desk">
+      <div class="command ask-command"><code id="ask-command"></code><button id="ask-copy" type="button">Copy request</button></div>
+    </section>
 
     <section class="books" aria-labelledby="books-heading">
       <div class="books-head">
@@ -159,16 +186,23 @@
       <ul class="books-list" id="books-list"></ul>
     </section>
 
-    <section class="proof" aria-labelledby="proof-heading">
-      <div>
-        <h2 id="proof-heading">Verified testnet purchase</h2>
-        <p>SAUCE/HBAR V2 returned <strong>Top pick</strong> for 0.01 USDC. HCS message #1 records the verdict and payment.</p>
-      </div>
-      <div class="proof-links">
-        <a href="https://hashscan.io/testnet/transaction/0.0.9185802-1796447868-940891246" target="_blank" rel="noopener">Payment on HashScan <span aria-hidden="true">↗</span></a>
-        <a href="https://hashscan.io/testnet/transaction/0.0.11727475-1796447878-666354604" target="_blank" rel="noopener">HCS on HashScan <span aria-hidden="true">↗</span></a>
+    <section class="proof-sec" aria-labelledby="proof-heading">
+      <h2 id="proof-heading">Verified testnet purchase</h2>
+      <div class="steps">
+        <div class="step"><span class="step-n">01</span><p class="step-kicker">Testnet · payment</p><h3>Payment settled</h3><p>Buyer paid 0.01 USDC for the SAUCE/HBAR V2 verdict.</p><a href="https://hashscan.io/testnet/transaction/0.0.9185802-1796447868-940891246" target="_blank" rel="noopener">Payment on HashScan ↗</a></div>
+        <div class="step"><span class="step-n">02</span><p class="step-kicker">Mainnet evidence</p><h3>Verdict delivered</h3><p>HubX returned Top pick, scored from mainnet pool history.</p><a href="https://testnet.mirrornode.hedera.com/api/v1/topics/0.0.11740064/messages/1" target="_blank" rel="noopener">Ledger message 1 ↗</a></div>
+        <div class="step"><span class="step-n">03</span><p class="step-kicker">HCS · testnet</p><h3>Recorded on Hedera</h3><p>Verdict and payment written to HCS topic 0.0.11740064, message 1.</p><a href="https://hashscan.io/testnet/transaction/0.0.11727475-1796447878-666354604" target="_blank" rel="noopener">HCS on HashScan ↗</a></div>
       </div>
     </section>
+
+    <footer class="desk-footer">
+      <div class="ids">
+        <a class="chip" href="https://sepolia.app.ens.domains/hubxdesk.eth" target="_blank" rel="noopener">hubxdesk.eth ↗</a>
+        <a class="chip" href="https://hashscan.io/testnet/contract/0.0.7919997" target="_blank" rel="noopener">ERC-8004 agent #319 ↗</a>
+        <a class="chip" href="https://hashscan.io/testnet/topic/0.0.11740064" target="_blank" rel="noopener">HCS ledger ↗</a>
+      </div>
+      <p>Market data from Hedera mainnet, scored against staking. Payments and execution on Hedera testnet. Mainnet verdicts, testnet execution — labelled as such everywhere.</p>
+    </footer>
     </div>
   </main>
   </div>
