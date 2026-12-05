@@ -77,8 +77,10 @@ def clip(x, lo=0.0, hi=1.0):
     return max(lo, min(hi, x))
 
 
-def unresolved(why, **kw):
-    return dict(status="UNRESOLVED", value=None, positive=None, why=why, **kw)
+def unresolved(why, detail=None, **kw):
+    """why: plain words for outputs (no reading values or gates). detail: the numbers, kept internal (DB, logs);
+    keys starting with _detail are stripped from verdicts.json."""
+    return dict(status="UNRESOLVED", value=None, positive=None, why=why, _detail=detail or why, **kw)
 
 
 def hampel(vals, k=2, nsig=3.0):
@@ -164,7 +166,7 @@ def smooth_b(buys, sells):
 def wake(obs, now, window_m=40):
     pts = [(o["obs_ts"], o["price_usd"]) for o in obs if o["price_usd"] and o["obs_ts"] >= now - window_m * 60]
     if len(pts) < 5:
-        return unresolved(f"{len(pts)} observations in {window_m}m (need >= 5)")
+        return unresolved("too few price observations yet", f"{len(pts)} observations in {window_m}m (need >= 5)")
     ts = [(t - pts[0][0]) / 60.0 for t, _ in pts]
     zs = [math.log(p) for _, p in pts]
     slope = theil_sen(ts, zs)
@@ -186,7 +188,7 @@ G_SP = [(0, 0), (.0003, .05), (.001, .15), (.002, .30), (.004, .50), (.006, .65)
 def continuation(bins, cleaned):
     last8 = [(b["t"], cleaned[i]) for i, b in enumerate(bins) if i >= NBINS - 8 and cleaned[i]]
     if len(last8) < 4:
-        return unresolved(f"{len(last8)} priced bins in last 24m (need >= 4)")
+        return unresolved("too few recent trades to judge", f"{len(last8)} priced bins in last 24m (need >= 4)")
     ts, zs = [t for t, _ in last8], [math.log(p) for _, p in last8]
     SP = theil_sen(ts, zs)
     CP = coherence(ts, zs)
@@ -207,7 +209,7 @@ def continuation(bins, cleaned):
     UB = max(0.0, math.tanh((Bc - 0.5) / 0.12)) * clip(1 + 1.5 * (Bc - Br))
     bp = base_peak(cleaned, [b["t"] for b in bins])
     if bp is None:
-        return unresolved("not enough priced bins for base/peak")
+        return unresolved("not enough trades to find the move's base and peak")
     ib, ip = bp
     pc = next(p for p in reversed(cleaned) if p)
     rng = cleaned[ip] - cleaned[ib]
@@ -224,11 +226,11 @@ def short_term_fade(cleaned):
     prior = [(i, cleaned[i]) for i in range(28, 36) if cleaned[i]]
     now_ = [(i, cleaned[i]) for i in range(36, 40) if cleaned[i]]
     if len(prior) < 4 or len(now_) < 2:
-        return unresolved(f"priced bins prior={len(prior)}/8 current={len(now_)}/4")
+        return unresolved("too few trades before or during the move", f"priced bins prior={len(prior)}/8 current={len(now_)}/4")
     sp = theil_sen([i for i, _ in prior], [math.log(p) for _, p in prior])
     sn = theil_sen([i for i, _ in now_], [math.log(p) for _, p in now_])
     if sp < 0.010:
-        return dict(status="OK", value=None, positive=False, S_prior=sp, S_now=sn, note="prior move not eligible (<0.010/bin)")
+        return dict(status="OK", value=None, positive=False, S_prior=sp, S_now=sn, note="the earlier move was too small to fade from", _detail="prior move not eligible (<0.010/bin)")
     F = 1.0 if sn < 0 else 1 - max(0.0, sn) / sp
     return dict(status="OK", value=F, positive=F >= 0.25, S_prior=sp, S_now=sn)
 
@@ -241,7 +243,7 @@ D_LAD[-1] = (3.0, 1.0)
 def extension(bins, cleaned):
     bp = base_peak(cleaned, None)
     if bp is None:
-        return unresolved("not enough priced bins")
+        return unresolved("not enough trades to price the move")
     ib, ip = bp
     lp = [math.log(p) if p else None for p in cleaned]
     m = 0
@@ -288,7 +290,7 @@ RB_LAD = [(0, 0), (.05, .04), (.10, .11), (.15, .19), (.20, .28), (.25, .38), (.
 def exhaustion(bins, cleaned):
     bp = base_peak(cleaned, None)
     if bp is None:
-        return unresolved("not enough priced bins")
+        return unresolved("not enough trades to price the move")
     ib, ip = bp
     RP = math.log(cleaned[ip] / cleaned[ib])
     r = ladder(RP, R_LAD)
@@ -346,7 +348,7 @@ def _lstsq(X, y):
 
 def pace_ignition(bins, coverage_ok):
     if not coverage_ok:
-        return unresolved("epoch tracked < 120m")
+        return unresolved("pool not tracked long enough yet", "epoch tracked < 120m")
     xs = [b["tx"] for b in bins]
     y = [math.log1p(x) for x in xs]
     ts = [-1 + 2 * (k + 0.5) / NBINS for k in range(NBINS)]
@@ -367,12 +369,12 @@ def pace_ignition(bins, coverage_ok):
 # ---------------- Buy Juice ----------------
 def buy_juice(trades, M, L, now):
     if not M or M <= 0:
-        return unresolved("market cap M unavailable")
+        return unresolved("market cap unavailable")
     if not L or L <= 0:
-        return unresolved("liquidity L unavailable")
+        return unresolved("liquidity unavailable")
     tr = trades[-300:]
     if len(tr) < 61:
-        return unresolved(f"{len(tr)} canonical trades (need > 60 for two blocks)")
+        return unresolved("too few trades to measure buying pressure", f"{len(tr)} canonical trades (need > 60 for two blocks)")
     r = len(tr) % 60
     cuts = []
     i = 0
@@ -400,7 +402,7 @@ def buy_juice(trades, M, L, now):
         blocks.append(dict(E=E, B=B, S=S, X=X, Q=Q, w=w))
     live = [b for b in blocks if b["E"] > 0]
     if len(live) < 2:
-        return unresolved("fewer than two non-stale blocks")
+        return unresolved("not enough recent trading to measure buying pressure", "fewer than two non-stale blocks")
     Bt, St = sum(b["B"] for b in live), sum(b["S"] for b in live)
     Np = max(Bt - St, 0.0)
     D = max((Bt - St) / (Bt + St + EPS), 0.0)
@@ -428,15 +430,15 @@ def buy_juice(trades, M, L, now):
     raw = (S ** 0.35) * (P ** 0.30) * (D ** 0.15) * (A ** 0.20)
     BJ = raw * gS * gP * gA * gD
     return dict(status="OK", value=BJ, positive=None, S=S, P=P, D=D, A=A, R=R, C=C, rho=rho, blocks=K,
-                trades=len(tr), note="no locked threshold")
+                trades=len(tr), note="informational (no pass/fail)")
 
 
 # ---------------- Liquidity Deep Check ----------------
 def liquidity_deep(M, L, v30, lp_events, now):
     if not M or M <= 0:
-        return unresolved("market cap M unavailable")
+        return unresolved("market cap unavailable")
     if not L or L <= 0:
-        return unresolved("liquidity L unavailable")
+        return unresolved("liquidity unavailable")
     QM = 1 - math.exp(-(L / M) / 0.3196)
     QV = 1.0 if v30 <= 0 else 1 - math.exp(-(L / v30) / 600.30)
     r = {}
@@ -447,7 +449,7 @@ def liquidity_deep(M, L, v30, lp_events, now):
         r[m] = L / (L + N)
     SL = r[5] ** 0.20 * r[15] ** 0.30 * r[30] ** 0.50
     LD = QM ** 0.30 * QV ** 0.30 * SL ** 0.40
-    return dict(status="OK", value=LD, positive=None, Q_M=QM, Q_V=QV, S_L=SL, L=L, M=M, V30m=v30, note="no locked threshold")
+    return dict(status="OK", value=LD, positive=None, Q_M=QM, Q_V=QV, S_L=SL, L=L, M=M, V30m=v30, note="informational (no pass/fail)")
 
 
 # ---------------- orchestration ----------------
@@ -485,10 +487,10 @@ def compute(conn, ep, now, M, extra_pools=()):
     out["current_heat"]["positive"] = None                     # Current Heat makes no pass/fail decision
     if not coverage_ok:
         for k in ("continuation", "short_term_fade", "extension", "exhaustion"):
-            out[k] = unresolved("epoch tracked < 120m")
+            out[k] = unresolved("pool not tracked long enough yet", "epoch tracked < 120m")
     elif priced < 12:
         for k in ("continuation", "short_term_fade", "extension", "exhaustion"):
-            out[k] = unresolved(f"only {priced}/40 bins have trades (price)")
+            out[k] = unresolved("too few trades in the reading window", f"only {priced}/40 bins have trades (price)")
     else:
         out["continuation"] = continuation(bins, cleaned)
         out["short_term_fade"] = short_term_fade(cleaned)

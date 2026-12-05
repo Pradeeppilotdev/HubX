@@ -44,7 +44,7 @@ def derivs_rules(conn, token, now):
     last = rows[-1]
     coin = last["coin"]
     if now - last["poll_ts"] > 900:
-        return dict(status="UNRESOLVED", coin=coin, why="latest poll older than 15 min")
+        return dict(status="UNRESOLVED", coin=coin, why="perp data is stale", _detail="latest poll older than 15 min")
     hist = [(r["poll_ts"], r["mark_px"], r["open_interest"]) for r in rows]
     out = dict(status="OK", coin=coin, mark=last["mark_px"], oi=last["open_interest"], funding_1h=last["funding"],
                source="hyperliquid:metaAndAssetCtxs (5-min polls), fundingHistory, candleSnapshot")
@@ -79,7 +79,7 @@ def derivs_rules(conn, token, now):
         crowd = "CROWDED_LONG" if z >= 2 else "CROWDED_SHORT" if z <= -2 else "NEUTRAL"
         out["funding"] = dict(z=z, mean_7d=mu, sd_7d=sd, n=len(fh), state=crowd)
     else:
-        out["funding"] = dict(state="UNRESOLVED", n=len(fh), why="< 5 days of funding history")
+        out["funding"] = dict(state="UNRESOLVED", n=len(fh), why="not enough funding history yet", _detail="< 5 days of funding history")
     return out
 
 
@@ -102,27 +102,51 @@ def verdict(token, sym, kind, r, dv, wake_st, trust, now):
     cont, exh, ext_, fade = pos(r, "continuation"), pos(r, "exhaustion"), pos(r, "extension"), pos(r, "short_term_fade")
     H = (r.get("wake") or {}).get("H")
     C = (r.get("continuation") or {}).get("value")
+    # Returns (label, reason in words for outputs, detail with reading values and gates for internal logs/DB only)
     if trust:
-        return "UNTRUSTED", trust
+        return "UNTRUSTED", trust, trust
     if len(unres) >= NO_DATA_MIN_UNRESOLVED:
-        return "NO_DATA", f"{len(unres)} of 9 readings UNRESOLVED ({', '.join(unres[:3])}...)"
+        names = ", ".join(PLAIN.get(k, k) for k in unres[:3])
+        return ("NO_DATA", f"not enough trading data to read this token ({names} unreadable)",
+                f"{len(unres)} of 9 readings UNRESOLVED ({', '.join(unres[:3])}...)")
     if exh:
-        return "COOLED", f"Exhaustion positive ({r['exhaustion']['value']:.2f} >= 0.40)"
+        return "COOLED", "the move looks exhausted", f"Exhaustion positive ({r['exhaustion']['value']:.2f} >= 0.40)"
     if d1h in ("LONG_LIQUIDATION", "NEW_SHORTS") and (dv["1h"]["price_change"] or 0) < 0:
-        return "COOLED", f"perp {d1h} over 1h with price {dv['1h']['price_change']:+.1%}"
+        words = "longs being liquidated" if d1h == "LONG_LIQUIDATION" else "new shorts opening"
+        return ("COOLED", f"perp market shows {words} while price falls",
+                f"perp {d1h} over 1h with price {dv['1h']['price_change']:+.1%}")
     hot_core = (wake_on or cont) and neg(r, "exhaustion")
     if ext_:
-        return "HOT_STRETCHED", f"Extension positive ({r['extension']['value']:.2f} >= 0.15, stretch {r['extension']['D']:.0%})"
+        return ("HOT_STRETCHED", "price is stretched far above its recent base",
+                f"Extension positive ({r['extension']['value']:.2f} >= 0.15, stretch {r['extension']['D']:.0%})")
     if hot_core and crowded:
-        return "HOT_STRETCHED", f"{'Wake' if wake_on else 'Continuation'} positive but funding CROWDED_LONG (z {dv['funding']['z']:+.1f})"
+        return ("HOT_STRETCHED", f"{'the token woke up' if wake_on else 'continuation is strong'} but perp longs are crowded",
+                f"{'Wake' if wake_on else 'Continuation'} positive but funding CROWDED_LONG (z {dv['funding']['z']:+.1f})")
     if fade and cont and neg(r, "exhaustion"):
-        return "COOLING", f"Short-Term Fade positive ({r['short_term_fade']['value']:.2f}) while Continuation still holds ({C:.2f})"
+        return ("COOLING", "buying is fading while the trend still holds",
+                f"Short-Term Fade positive ({r['short_term_fade']['value']:.2f}) while Continuation still holds ({C:.2f})")
     if hot_core:
-        why = f"Wake promoted (H {H:.2f})" if wake_on else f"Continuation positive ({C:.2f})"
-        return "HOT", why + ", no Exhaustion"
+        if wake_on:
+            return "HOT", "the token woke up, with no sign of exhaustion", f"Wake promoted (H {H:.2f}), no Exhaustion"
+        return "HOT", "continuation is strong, with no sign of exhaustion", f"Continuation positive ({C:.2f}), no Exhaustion"
     if (wake_on or cont) and not neg(r, "exhaustion"):
-        return "WAIT", "momentum positive but Exhaustion UNRESOLVED, so HOT is not called"
-    return "WAIT", "no Wake, no Continuation: nothing to act on"
+        return ("WAIT", "momentum is building, but exhaustion can't be read yet",
+                "momentum positive but Exhaustion UNRESOLVED, so HOT is not called")
+    return "WAIT", "no wake-up and no continuation: nothing to act on", "no Wake, no Continuation: nothing to act on"
+
+
+PLAIN = {"wake": "wake-up", "current_heat": "heat", "continuation": "continuation", "short_term_fade": "fade",
+         "extension": "stretch", "exhaustion": "exhaustion", "pace_ignition": "pace", "buy_juice": "buying pressure",
+         "liquidity_deep_check": "liquidity depth"}
+
+
+def _public(x):
+    """Strip internal detail (_detail*) from anything written to out/."""
+    if isinstance(x, dict):
+        return {k: _public(v) for k, v in x.items() if not k.startswith("_detail")}
+    if isinstance(x, list):
+        return [_public(v) for v in x]
+    return x
 
 
 def _pool_label(protocol, pool):
@@ -251,7 +275,7 @@ def _write(path, obj):
     os.makedirs(OUT, exist_ok=True)
     tmp = path + ".tmp"
     with open(tmp, "w") as f:
-        json.dump(_clean(obj), f, indent=1)
+        json.dump(_clean(_public(obj)), f, indent=1)
     os.replace(tmp, path)
 
 
@@ -276,8 +300,8 @@ def run(conn):
     secs = {r["token"]: dict(r) for r in conn.execute("SELECT * FROM security_cache")}
     perf = {r["token"]: dict(r) for r in conn.execute(
         "SELECT * FROM token_perf WHERE asof_date=(SELECT max(asof_date) FROM token_perf)")}
-    verdicts = []
-    uniswap_api.new_cycle()
+    verdicts, pending = [], []
+    uniswap_api.new_cycle(conn)
     for row in rows:
         ep = dict(row)
         t, sym = ep["token"], ep["symbol"]
@@ -300,7 +324,7 @@ def run(conn):
             trust, epoch_note = trust_check(conn, ep, secs.get(t), L, now)
         if ep["status"] == "untrusted":
             trust = trust or "removed from pot for diagnosis"
-        label, reason = verdict(t, sym, ep["kind"], r, dv, wst, trust, now)
+        label, reason, detail = verdict(t, sym, ep["kind"], r, dv, wst, trust, now)
         if epoch_note:
             reason = f"{reason}; {epoch_note}"
         sec_state = security_state(secs.get(t), ep["kind"])
@@ -318,13 +342,7 @@ def run(conn):
         price = next((o for o in [conn.execute("SELECT price_usd FROM price_obs WHERE epoch_id=? ORDER BY obs_ts DESC LIMIT 1",
                                                (ep["epoch_id"],)).fetchone()] if o), None)
         price = price[0] if price else None
-        try:
-            action, action_status = actions.build(conn, ep, label, reason, r, trust, price, now)
-        except Exception as e:
-            record_error(conn, "signals", "action", f"{sym} {t}: {e!r}")
-            action, action_status = None, f"action error: {e!r}"[:160]
-        if action and action.get("thin_pool") and "thin pool:" not in reason:     # on-chain thin-pool text already says it
-            reason = f"{reason}; {action['thin_pool_warning']}"
+        action, action_status = None, "pending"          # filled after the loop, in quote-priority order
         rd = dict(r)
         rd["wake"] = dict(rd.get("wake") or {}, state=wst, promoted_at=iso(wpromo) if wpromo else None)
         rd["derivatives"] = dv if dv else {"status": "NO_PERP"}
@@ -344,18 +362,34 @@ def run(conn):
         rd["market_cap"] = {"value": M, "source": "gmgn", "observed_at": iso(M_ts) if M_ts else None}
         rd["year"] = {k: (perf.get(t) or {}).get(k) for k in ("r7d", "r30d", "r90d", "r1y", "ytd")}
         rd["action_status"] = action_status
+        rd["_detail_reason"] = detail
         rd["lane_kind"] = {"kind": ep["kind"], "lane": ep["lane"], "group": ep["group_name"]}
         v = {"id": f"eth-token-{t}-{now}", "lane": "token", "asset": t, "chain": "ethereum", "label": label,
              "reason": f"{sym}: {reason}", "readings": rd, "action": action, "ts": iso(now)}
         verdicts.append(v)
+        pending.append((v, ep, label, reason, r, trust, price))
         conn.execute("INSERT OR REPLACE INTO readings VALUES(?,?,?,?,?,?)",
                      (t, now, ep["epoch_id"], json.dumps(_clean(rd))[:200000], "signals", ts))
         prev = conn.execute("SELECT label FROM verdict_history WHERE token=? ORDER BY id DESC LIMIT 1", (t,)).fetchone()
         if not prev or prev[0] != label:
             conn.execute("""INSERT INTO verdict_history(token,symbol,label,prev_label,call_ts,price_at_call,readings,reason,source,ts)
                             VALUES(?,?,?,?,?,?,?,?,?,?)""",
-                         (t, sym, label, prev[0] if prev else None, now, price, json.dumps(_clean(rd))[:100000], reason,
+                         (t, sym, label, prev[0] if prev else None, now, price, json.dumps(_clean(rd))[:100000], detail,
                           "signals", ts))
+            log.info("label %s %s -> %s: %s", sym, prev[0] if prev else None, label, detail)
+    # Actions: quote order = label changed > HOT/HOT_STRETCHED/COOLING > WAIT, so the call budget goes to what matters
+    for v, ep, label, reason, r, trust, price in sorted(pending, key=lambda x: uniswap_api.priority(conn, x[1]["token"], x[2], now)):
+        sym = v["reason"].split(":")[0]
+        try:
+            action, action_status = actions.build(conn, ep, label, reason, r, trust, price, now)
+        except Exception as e:
+            record_error(conn, "signals", "action", f"{sym} {ep['token']}: {e!r}")
+            action, action_status = None, f"action error: {e!r}"[:160]
+        if action and action.get("thin_pool") and "thin pool:" not in reason:     # on-chain thin-pool text already says it
+            v["reason"] = f"{v['reason']}; {action['thin_pool_warning']}"
+        v["action"] = action
+        v["readings"]["action_status"] = action_status
+    log.info("uniswap quotes: %d calls this cycle (%s)", uniswap_api._State.calls, uniswap_api.cycle_summary())
     pot_tokens = [v for v in verdicts if v["readings"]["lane_kind"]["kind"] == "pot"]
     actionable = [v for v in pot_tokens if v["label"] in ("HOT", "COOLING")]
     board = None

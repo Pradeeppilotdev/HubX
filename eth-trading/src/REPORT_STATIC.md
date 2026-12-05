@@ -12,7 +12,7 @@ The VPS runs one process, `src/run.py`, inside tmux session `eth-trading`. A she
 | drpc | 1/s |
 | GoPlus | 1 batch call per 25 s |
 | Multicall `eth_call` batches | alternate publicnode / Tenderly to share load |
-| Uniswap Trading API | 4/s, at most 150 per cycle, 10-minute cache per token |
+| Uniswap Trading API | 4/s (key limit measured at 6/s), at most 150 per cycle, hard stop at 14,500 per UTC day. HOT, HOT_STRETCHED and COOLING are re-quoted every cycle, WAIT every 30 min, any token at once when its label changes |
 | Hyperliquid | 0.5/s |
 
 | Job | Every | What it does |

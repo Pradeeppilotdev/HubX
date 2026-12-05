@@ -42,16 +42,14 @@ def pullback_level(ext):
 
 
 def wait_trigger(r):
+    """What would turn this WAIT into HOT, in words only (no reading values or gates in outputs)."""
     w, c, e = r.get("wake") or {}, r.get("continuation") or {}, r.get("exhaustion") or {}
-    parts = []
-    if c.get("status") == "OK":
-        parts.append(f"Continuation reaches {CONT_THR:.2f} (now {c['value']:.2f})")
-    else:
-        parts.append("Continuation resolves and reaches 0.30 (now UNRESOLVED)")
-    if w.get("status") == "OK":
-        parts.append(f"Wake promotes: H >= {WAKE_H:.2f} with R >= {WAKE_R:.2f} (now H {w.get('H', 0):.2f}, R {w.get('R', 0):.2f})")
-    ex = "Exhaustion reads negative" + ("" if e.get("status") == "OK" else " (now UNRESOLVED)")
-    return "turns HOT if " + " or ".join(parts) + f", while {ex} and Extension stays under {EXT_THR}"
+    if c.get("status") != "OK" and w.get("status") != "OK":
+        return "needs more trading before momentum can be read; turns HOT if the token wakes up or buying continues"
+    if (c.get("status") == "OK" and c.get("positive")) or (w.get("status") == "OK" and w.get("positive")):
+        return "momentum is there; turns HOT once the move shows no exhaustion"
+    tail = "" if e.get("status") == "OK" else ", once exhaustion can be read"
+    return "turns HOT if continuation strengthens or the token wakes up, without exhaustion or a stretched price" + tail
 
 
 def _venue(ep):
@@ -91,22 +89,22 @@ def build(conn, ep, label, reason, r, trust, price_usd, now):
                 "venue": _venue(ep), "main_pool": main_pool, "price_usd": price_usd, "quote": None}, "ok"
     a = {"venue": _venue(ep), "main_pool": main_pool, "price_usd": price_usd}
     if label == "HOT":
-        a.update(stance="entry_candidate", note="momentum confirmed with no Exhaustion; size within max_buy_usd_2pct")
+        a.update(stance="entry_candidate", note="momentum confirmed with no sign of exhaustion; keep size within the max buy")
     elif label == "COOLING":
-        a.update(stance="no_adds", note="Short-Term Fade while Continuation holds: no new adds; holders tighten stops")
+        a.update(stance="no_adds", note="buying is fading while the trend holds: no new adds; holders tighten stops")
     elif label == "WAIT":
         a.update(stance="watch", trigger=wait_trigger(r))
     else:
         lvl = pullback_level(r.get("extension"))
         a.update(stance="dont_chase", pullback_level_usd=lvl,
-                 note=(f"stretched: wait for a pullback to about {_usd(lvl)} (where Extension stops reading positive "
-                       f"at the current rise time and flow)" if lvl else "stretched: wait for Extension to fall below 0.15"))
+                 note=(f"stretched: don't chase; wait for a pullback to about {_usd(lvl)}, where the stretch eases"
+                       if lvl else "stretched: don't chase; wait for the stretch to ease"))
     if ep["token"] == WETH:
         a.update(quote=None, quote_error="benchmark asset (ETH) is the quote input; not quoted")
         return a, "ok"
     try:
         sec = conn.execute("SELECT buy_tax FROM security_cache WHERE token=?", (ep["token"],)).fetchone()
-        q, cached = uniswap_api.quote_token(conn, ep, price_usd, now, float(sec[0]) if sec and sec[0] else 0.0)
+        q, cached = uniswap_api.quote_token(conn, ep, label, price_usd, now, float(sec[0]) if sec and sec[0] else 0.0)
     except QuoteError as e:
         a.update(quote=None, quote_error=str(e)[:200])
         return a, "ok"
@@ -145,8 +143,8 @@ def build(conn, ep, label, reason, r, trust, price_usd, now):
         a["route_warning"] = ("API route uses a v4 pool with a custom hook (" + "; ".join(rv["hooked_v4_pools"]) +
                               "): hook logic is unverified, so check the route before trading")
     if a["thin_pool"]:
-        a["thin_pool_warning"] = (f"max {_usd(mx)} before price moves 2%" if mx >= 5 else
-                                  "max under $5 before price moves 2%")
+        a["thin_pool_warning"] = (f"thin pool: keep buys under ~{_usd(mx)}; larger buys move the price" if mx >= 5 else
+                                  "thin pool: even very small buys move the price")
     if cost is not None and cost > COST_WARN:
         a["cost_warning"] = (f"pre-trade cost: gas {_usd(gas)} + fees/impact {_usd(max(0.0, fee_imp or 0))} = "
                              f"{cost * 100:.1f}% of a $100 trade")

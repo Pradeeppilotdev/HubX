@@ -138,7 +138,8 @@ def compute(conn, eps):
 
 
 def warning(L, s):
-    """'pool is $8k; keep buys under ~$80 to stay under 2% impact' (or the UNRESOLVED reason)."""
+    """'thin pool: keep buys under ~$80; larger buys move the price' (or UNRESOLVED). Pool size and the impact limit stay
+    in readings.thin_pool (data fields), not in the reason text."""
     if s.get("status") != "OK":
-        return f"thin pool: pool is {_fmt(L)}; max size UNRESOLVED ({s.get('why')})"
-    return f"thin pool: pool is {_fmt(L)}; keep buys under ~{_fmt(s['max_buy_usd_2pct'])} to stay under 2% impact"
+        return "thin pool: safe buy size UNRESOLVED (the pool could not be quoted)"
+    return f"thin pool: keep buys under ~{_fmt(s['max_buy_usd_2pct'])}; larger buys move the price"
