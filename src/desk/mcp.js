@@ -25,7 +25,10 @@ export const MCP_TOOLS = [
     description: 'Read one HubX lane board (eth, meme, price, oracle): asset, verdict label, reason, and action for each row. Free summary; full lane files are on the paid REST endpoints.',
     inputSchema: {
       type: 'object',
-      properties: { lane: { type: 'string', enum: ['eth', 'meme', 'price', 'oracle'], description: 'Lane to read' } },
+      properties: {
+        lane: { type: 'string', enum: ['eth', 'meme', 'price', 'oracle'], description: 'Lane to read' },
+        risk: { type: 'string', enum: ['conservative', 'balanced', 'aggressive'], description: 'Risk profile filter (default balanced)' },
+      },
       required: ['lane'],
     },
   },
@@ -82,7 +85,7 @@ export async function handleMcp(body, { readPools, readBooks, readLane }) {
           if (!['eth', 'meme', 'price', 'oracle'].includes(lane)) {
             return result(id, { content: [{ type: 'text', text: `Unknown lane ${lane}` }], isError: true });
           }
-          const board = await readLane(lane);
+          const board = await readLane(lane, args.risk);
           if (!board) return result(id, { content: [{ type: 'text', text: `Lane ${lane} unavailable` }], isError: true });
           return result(id, toolText(board));
         }

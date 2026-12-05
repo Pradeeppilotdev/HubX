@@ -8,7 +8,10 @@ import express from 'express';
 import { HEDERA_ENTITY_ID, makePaymentAudit, readMarketBrief } from './brief.js';
 import { createLedgerLogger, hashScanTransaction } from './ledger.js';
 import { readPoolSummaries, readPoolVerdict } from './verdict.js';
-import { aggregateBooks } from './books.js';
+import { aggregateBooks, aggregateDaily } from './books.js';
+import { buyX402Resource } from './generic-buy.js';
+import { applyRisk, normalizeRisk, sizeScaleFor } from './risk-filter.js';
+import { createClientHederaSigner } from '@x402/hedera';
 import { handleMcp } from './mcp.js';
 import { readHbarUsdComparison } from './oracle.js';
 import { readFileSync } from 'node:fs';
@@ -82,7 +85,7 @@ function start() {
   }
 }
 
-export function createDeskApp({ paymentServer, payTo, logLedger, topicId, verdictPath, publicOrigin }) {
+export function createDeskApp({ paymentServer, payTo, logLedger, topicId, verdictPath, publicOrigin, askInferenceFn = null }) {
   const origin = publicOrigin === undefined ? undefined : requireHttpsOrigin(publicOrigin);
   const requests = new AsyncLocalStorage();
   paymentServer.onAfterSettle(async (context) => {
@@ -97,6 +100,13 @@ export function createDeskApp({ paymentServer, payTo, logLedger, topicId, verdic
           verdict: state.result.verdict,
           verdictId: state.result.route.id,
           verdictAsOf: state.result.asOf,
+          paymentNetwork: context.requirements.network,
+          assetId: context.requirements.asset,
+          amountAtomic: context.result.amount ?? context.requirements.amount,
+          paymentTransaction: transaction,
+        } : state.path === '/ask' ? {
+          endpoint: 'ask',
+          question: String(state.result.question ?? '').slice(0, 120),
           paymentNetwork: context.requirements.network,
           assetId: context.requirements.asset,
           amountAtomic: context.result.amount ?? context.requirements.amount,
@@ -118,7 +128,7 @@ export function createDeskApp({ paymentServer, payTo, logLedger, topicId, verdic
           type: 'fee_in',
           details: {
             actor: 'hubx-desk',
-            kind: state.path === MARKET_PATH ? 'market_brief_sale' : state.path === VERDICT_PATH ? 'verdict_sale' : 'lane_sale',
+            kind: state.path === MARKET_PATH ? 'market_brief_sale' : state.path === VERDICT_PATH ? 'verdict_sale' : state.path === '/ask' ? 'ask_sale' : 'lane_sale',
             amountAtomic: context.result.amount ?? context.requirements.amount,
             asset: context.requirements.asset,
             paymentTransaction: transaction,
@@ -174,6 +184,17 @@ export function createDeskApp({ paymentServer, payTo, logLedger, topicId, verdic
       mimeType: 'application/json',
       extensions: IDEMPOTENCY_EXTENSION,
     },
+    'POST /ask': {
+      accepts: [{
+        scheme: 'exact',
+        network: PAYMENT_NETWORK,
+        payTo,
+        price: { asset: PAYMENT_ASSET, amount: '50000' },
+      }],
+      description: 'Ask HubX a natural-language question; the LLM answers only from existing lane verdicts and cites their ids',
+      mimeType: 'application/json',
+      extensions: IDEMPOTENCY_EXTENSION,
+    },
   });
   if (origin !== undefined) {
     httpServer.onProtectedRequest(({ adapter }) => {
@@ -194,12 +215,15 @@ export function createDeskApp({ paymentServer, payTo, logLedger, topicId, verdic
   });
   app.get('/', (_request, response) => response.sendFile('index.html', { root: publicDirectory }));
   app.use('/desk-assets', express.static(publicDirectory, { index: false }));
-  app.get('/v1/pools', async (_request, response) => {
+  app.get('/v1/pools', async (request, response) => {
     response.set('Cache-Control', 'no-store');
     try {
-      const pools = await readPoolSummaries({ path: verdictPath });
+      const risk = normalizeRisk(request.query.risk);
+      const filtered = applyRisk('pools', await readPoolSummaries({ path: verdictPath }), risk);
       response.json({
-        pools,
+        pools: filtered.rows,
+        profile: filtered.profile,
+        sizeScale: filtered.sizeScale,
         offer: { path: VERDICT_PATH, amountAtomic: BRIEF_PRICE_ATOMIC, network: PAYMENT_NETWORK },
         ledger: { topicId, asset: PAYMENT_ASSET, network: PAYMENT_NETWORK },
       });
@@ -220,11 +244,21 @@ export function createDeskApp({ paymentServer, payTo, logLedger, topicId, verdic
       return null;
     }
   }
-  app.get('/v1/eth/verdicts', async (_request, response) => {
+  function riskyLane(lane, data, risk) {
+    if (lane === 'oracle') {
+      const filtered = applyRisk('oracle', Array.isArray(data.pools) ? data.pools : [], risk);
+      return { ...data, pools: filtered.rows, profile: filtered.profile, sizeScale: filtered.sizeScale };
+    }
+    const items = applyRisk(lane, Array.isArray(data) ? data : (data.verdicts ?? []), risk).rows;
+    const filtered = applyRisk(lane, items, risk);
+    if (Array.isArray(data)) return { count: filtered.rows.length, verdicts: filtered.rows.slice(0, 50), profile: filtered.profile, sizeScale: filtered.sizeScale };
+    return { ...data, verdicts: filtered.rows, profile: filtered.profile, sizeScale: filtered.sizeScale };
+  }
+  app.get('/v1/eth/verdicts', async (request, response) => {
     response.set('Cache-Control', 'no-store');
     const data = await readEthFile(ethVerdictsPath);
     if (!data) return response.status(503).json({ error: 'ETH lane verdicts unavailable' });
-    return response.json(Array.isArray(data) ? { count: data.length, verdicts: data.slice(0, 50) } : data);
+    return response.json(riskyLane('eth', data, normalizeRisk(request.query.risk)));
   });
   app.get('/v1/eth/leaderboards', async (_request, response) => {
     response.set('Cache-Control', 'no-store');
@@ -234,27 +268,45 @@ export function createDeskApp({ paymentServer, payTo, logLedger, topicId, verdic
   });
   const memeVerdictsPath = process.env.MEME_VERDICTS_PATH
     ?? fileURLToPath(new URL('../../meme-hedera/out/verdicts.json', import.meta.url));
-  app.get('/v1/meme/verdicts', async (_request, response) => {
+  app.get('/v1/meme/verdicts', async (request, response) => {
     response.set('Cache-Control', 'no-store');
     const data = await readEthFile(memeVerdictsPath);
     if (!data) return response.status(503).json({ error: 'Meme lane verdicts unavailable' });
-    return response.json(Array.isArray(data) ? { count: data.length, verdicts: data.slice(0, 50) } : data);
+    return response.json(riskyLane('meme', data, normalizeRisk(request.query.risk)));
   });
   const priceVerdictsPath = process.env.PRICE_VERDICTS_PATH
     ?? fileURLToPath(new URL('../../price-lane/out/verdicts.json', import.meta.url));
   const oraclePath = process.env.ORACLE_PATH
     ?? fileURLToPath(new URL('../../oracle/out/oracle.json', import.meta.url));
-  app.get('/v1/price/verdicts', async (_request, response) => {
+  app.get('/v1/price/verdicts', async (request, response) => {
     response.set('Cache-Control', 'no-store');
     const data = await readEthFile(priceVerdictsPath);
     if (!data) return response.status(503).json({ error: 'Price lane verdicts unavailable' });
-    return response.json(Array.isArray(data) ? { count: data.length, verdicts: data.slice(0, 50) } : data);
+    return response.json(riskyLane('price', data, normalizeRisk(request.query.risk)));
   });
-  app.get('/v1/oracle', async (_request, response) => {
+  app.get('/v1/oracle', async (request, response) => {
     response.set('Cache-Control', 'no-store');
     const data = await readEthFile(oraclePath);
     if (!data) return response.status(503).json({ error: 'Oracle lane unavailable' });
-    return response.json(data);
+    return response.json(riskyLane('oracle', data, normalizeRisk(request.query.risk)));
+  });
+  const defaultVerdictsPath = fileURLToPath(new URL('../../routes/out/routes.json', import.meta.url));
+  app.get('/v1/routes', async (request, response) => {
+    response.set('Cache-Control', 'no-store');
+    const data = await readEthFile(verdictPath ?? defaultVerdictsPath);
+    if (!Array.isArray(data)) return response.status(503).json({ error: 'Routes unavailable' });
+    const summaries = data.map((route) => ({
+      id: route.id,
+      label: route.label,
+      asset: route.asset,
+      reason: route.reason,
+      chain: route.chain,
+      poolId: route.readings?.poolId ?? null,
+      apr30: route.readings?.windows?.d30?.netVsHoldAprPct ?? null,
+      apr60: route.readings?.windows?.d60?.netVsHoldAprPct ?? null,
+    }));
+    const filtered = applyRisk('routes', summaries, normalizeRisk(request.query.risk));
+    return response.json({ count: filtered.rows.length, routes: filtered.rows, profile: filtered.profile, sizeScale: filtered.sizeScale });
   });
 
   // Paid full-lane endpoints (x402, idempotent replay via the same cache).
@@ -270,7 +322,7 @@ export function createDeskApp({ paymentServer, payTo, logLedger, topicId, verdic
       const data = await readEthFile(filePath);
       if (!data) return response.status(503).json({ error: 'Lane verdicts unavailable' });
       response.set('Cache-Control', 'no-store');
-      const state = { asset: 'lane', path, response, requestTarget: request.originalUrl, cacheKey };
+      const state = { asset: 'lane', path, response, requestTarget: request.originalUrl, cacheKey, result: { lane } };
       requests.run(state, next);
     }, paywall, async (_request, response) => {
       const state = requests.getStore();
@@ -284,12 +336,154 @@ export function createDeskApp({ paymentServer, payTo, logLedger, topicId, verdic
   lanePaidRoute('/v1/meme/full', memeVerdictsPath, 'meme');
   lanePaidRoute('/v1/price/full', priceVerdictsPath, 'price');
 
-  async function readLaneBoard(lane) {
+  // Paid natural-language ask: the model may only cite verdicts that exist
+  // in the lane context; anything else degrades to a deterministic answer.
+  async function buildAskContext() {
+    const pools = await readPoolSummaries({ path: verdictPath }).catch(() => []);
+    const routesRaw = await readEthFile(verdictPath ?? defaultVerdictsPath);
+    const eth = await readEthFile(ethVerdictsPath);
+    const meme = await readEthFile(memeVerdictsPath);
+    const price = await readEthFile(priceVerdictsPath);
+    const oracle = await readEthFile(oraclePath);
+    const shape = (items) => (Array.isArray(items) ? items : (items?.verdicts ?? [])).slice(0, 25)
+      .map((v) => ({ id: v.id, asset: v.asset, label: v.label, reason: String(v.reason ?? '').slice(0, 160) }));
+    const context = {
+      pools: pools.map((pool) => ({ id: `lp-${pool.poolId}`, pair: pool.pair, verdict: pool.verdict, apr30: pool.apr30, reason: pool.reason })),
+      routes: (Array.isArray(routesRaw) ? routesRaw : []).slice(0, 16)
+        .map((route) => ({ id: route.id, asset: route.asset, label: route.label, reason: String(route.reason ?? '').slice(0, 160) })),
+      eth: shape(eth),
+      meme: shape(meme),
+      price: shape(price),
+      oracle: (Array.isArray(oracle?.pools) ? oracle.pools : []).slice(0, 10)
+        .map((pool) => ({ pair: pool.pair, flag: pool.flag, divergencePct: pool.divergence_pct })),
+    };
+    const knownIds = new Set();
+    for (const items of [context.pools, context.routes, context.eth, context.meme, context.price]) {
+      for (const item of items) if (item?.id) knownIds.add(String(item.id));
+    }
+    const topPool = pools.find((pool) => pool.verdict === 'TOP_PICK') || pools[0];
+    return {
+      contextText: JSON.stringify(context).slice(0, 12000),
+      knownIds,
+      topPick: topPool ? `${topPool.pair} (${topPool.verdict}) — ${topPool.reason}` : null,
+    };
+  }
+
+  async function defaultAskInference({ question, contextText }) {
+    const operatorId = process.env.HEDERA_OPERATOR_ID;
+    if (!HEDERA_ENTITY_ID.test(operatorId) || !process.env.HEDERA_OPERATOR_KEY) {
+      throw new Error('Desk operator credentials unavailable for inference');
+    }
+    const callRhizo = () => buyX402Resource({
+      signer: createClientHederaSigner(operatorId, PrivateKey.fromString(process.env.HEDERA_OPERATOR_KEY), { network: 'hedera:testnet' }),
+      url: process.env.RHIZO_URL ?? 'https://api.rhizo.reza.dev/v1/chat/completions',
+      method: 'POST',
+      body: {
+        model: process.env.RHIZO_MODEL ?? 'nvidia/nemotron-3.5-bolt',
+        messages: [
+          { role: 'system', content: 'You are HubX /ask, a paid analyst for an autonomous Hedera liquidity trader. Answer ONLY from the CONTEXT verdicts provided. Cite verdict ids exactly as given, e.g. [lp-0.0.3951117]. Never invent ids, pools, prices or returns. If nothing in context qualifies, say NOTHING_QUALIFIES and name the closest WAIT verdicts. Be concise (max 120 words).' },
+          { role: 'user', content: `QUESTION: ${question}\n\nCONTEXT (JSON): ${contextText}` },
+        ],
+        max_tokens: 400,
+      },
+      network: 'hedera:testnet',
+      asset: '0.0.429274',
+      maxAmountAtomic: '10000',
+      timeoutMs: 120000,
+    });
+    let bought;
+    try {
+      bought = await callRhizo();
+    } catch (error) {
+      if (!/429|502|503|timeout/i.test(error.message)) throw error;
+      await new Promise((resolve) => setTimeout(resolve, 20000));
+      bought = await callRhizo();
+    }
+    return {
+      text: bought.resource?.choices?.[0]?.message?.content ?? '',
+      amountAtomic: bought.amountAtomic,
+      asset: bought.asset,
+      settlement: bought.settlement,
+    };
+  }
+
+  app.post('/ask', express.json({ limit: '32kb' }), async (request, response, next) => {
+    const question = typeof request.body?.question === 'string' ? request.body.question.trim().slice(0, 500) : '';
+    if (!question) return response.status(400).json({ error: 'Pass JSON {"question": "..."}' });
+    const rawKey = request.headers['idempotency-key'];
+    const idempotencyKey = typeof rawKey === 'string' && rawKey.length >= 1 && rawKey.length <= 128 ? rawKey : null;
+    const cacheKey = idempotencyKey ? `/ask:lane:${idempotencyKey}` : null;
+    if (cacheKey && idempotentCache.has(cacheKey)) {
+      response.set('Cache-Control', 'no-store').set('HubX-Idempotent-Replay', 'true');
+      return response.json(idempotentCache.get(cacheKey));
+    }
+    response.set('Cache-Control', 'no-store');
+    const state = { asset: 'question', path: '/ask', response, requestTarget: request.originalUrl, cacheKey, question, result: { question } };
+    return requests.run(state, next);
+  }, paywall, async (_request, response) => {
+    const state = requests.getStore();
+    try {
+      const { contextText, knownIds, topPick } = await buildAskContext();
+      let answer = null;
+      let modelUsed = false;
+      let inferenceCost = null;
+      try {
+        const bought = askInferenceFn
+          ? await askInferenceFn({ question: state.question, contextText })
+          : await defaultAskInference({ question: state.question, contextText });
+        answer = String(bought.text ?? '').trim().slice(0, 2000) || null;
+        modelUsed = answer !== null;
+        if (answer && bought.settlement?.transaction) {
+          inferenceCost = { amountAtomic: bought.amountAtomic, asset: bought.asset, transaction: bought.settlement.transaction };
+          try {
+            await logLedger({
+              type: 'cost_out',
+              details: {
+                actor: 'hubx-desk',
+                kind: 'inference_purchase',
+                provider: 'rhizo',
+                purpose: 'ask',
+                amountAtomic: bought.amountAtomic,
+                asset: bought.asset,
+                paymentTransaction: bought.settlement.transaction,
+              },
+            });
+          } catch (costError) {
+            console.error(JSON.stringify({ inferenceCostStatus: 'unconfirmed', error: costError.message }));
+          }
+        }
+      } catch {
+        answer = null;
+      }
+      if (!answer) {
+        answer = topPick
+          ? `Model unavailable right now. Deterministic fallback from saved verdicts: top route is ${topPick}.`
+          : 'NOTHING_QUALIFIES right now.';
+      }
+      const citations = [...knownIds].filter((id) => answer.includes(id));
+      const result = {
+        type: 'ask',
+        question: state.question,
+        answer,
+        citations,
+        modelUsed,
+        inferenceCost,
+        asOf: new Date().toISOString(),
+      };
+      cacheResult(state.cacheKey, result);
+      return response.json(result);
+    } catch (error) {
+      console.error(`HubX ask: ${error.message}`);
+      return response.status(503).json({ error: 'Ask unavailable' });
+    }
+  });
+
+  async function readLaneBoard(lane, risk = 'balanced') {
     const paths = { eth: ethVerdictsPath, meme: memeVerdictsPath, price: priceVerdictsPath, oracle: oraclePath };
     const data = await readEthFile(paths[lane]);
     if (!data) return null;
     if (lane === 'oracle') {
-      const pools = Array.isArray(data.pools) ? data.pools : [];
+      const pools = applyRisk('oracle', Array.isArray(data.pools) ? data.pools : [], risk).rows;
       return {
         lane,
         generatedAt: data.generated_at ?? null,
@@ -325,19 +519,31 @@ export function createDeskApp({ paymentServer, payTo, logLedger, topicId, verdic
   const mirrorBase = PAYMENT_NETWORK === 'hedera:mainnet'
     ? 'https://mainnet-public.mirrornode.hedera.com/api/v1'
     : 'https://testnet.mirrornode.hedera.com/api/v1';
-  async function readBooks() {
+  async function readLedgerEvents() {
     const response = await fetch(`${mirrorBase}/topics/${topicId}/messages?limit=100&order=desc`);
     if (!response.ok) throw new Error(`Mirror Node topic read failed: HTTP ${response.status}`);
     const body = await response.json();
-    const events = (body.messages ?? []).map((message) => {
+    return (body.messages ?? []).map((message) => {
       try {
         return JSON.parse(Buffer.from(message.message, 'base64').toString('utf8'));
       } catch {
         return null;
       }
     }).filter(Boolean);
-    return { topicId, ...aggregateBooks(events) };
   }
+  async function readBooks() {
+    return { topicId, ...aggregateBooks(await readLedgerEvents()) };
+  }
+  app.get('/ledger/summary', async (_request, response) => {
+    response.set('Cache-Control', 'no-store');
+    try {
+      const events = await readLedgerEvents();
+      return response.json({ topicId, days: aggregateDaily(events), totals: aggregateBooks(events) });
+    } catch (error) {
+      console.error(`HubX ledger summary: ${error.message}`);
+      return response.status(503).json({ error: 'Ledger summary unavailable' });
+    }
+  });
   app.get('/.well-known/agent.json', (request, response) => {
     const base = origin ?? `http://${request.headers.host}`;
     response.json({
@@ -353,7 +559,7 @@ export function createDeskApp({ paymentServer, payTo, logLedger, topicId, verdic
         tags: ['hedera', 'defi', 'saucerswap', 'x402', 'liquidity'],
       }],
       endpoints: {
-        rest: { verdict: `${base}${VERDICT_PATH}`, market: `${base}${MARKET_PATH}`, pools: `${base}/v1/pools`, ethVerdicts: `${base}/v1/eth/verdicts`, ethLeaderboards: `${base}/v1/eth/leaderboards`, memeVerdicts: `${base}/v1/meme/verdicts`, memeFull: `${base}/v1/meme/full`, priceVerdicts: `${base}/v1/price/verdicts`, priceFull: `${base}/v1/price/full`, oracle: `${base}/v1/oracle` },
+        rest: { verdict: `${base}${VERDICT_PATH}`, market: `${base}${MARKET_PATH}`, pools: `${base}/v1/pools`, routes: `${base}/v1/routes`, ask: `${base}/ask`, ledgerSummary: `${base}/ledger/summary`, ethVerdicts: `${base}/v1/eth/verdicts`, ethLeaderboards: `${base}/v1/eth/leaderboards`, memeVerdicts: `${base}/v1/meme/verdicts`, memeFull: `${base}/v1/meme/full`, priceVerdicts: `${base}/v1/price/verdicts`, priceFull: `${base}/v1/price/full`, oracle: `${base}/v1/oracle` },
         mcp: `${base}/mcp`,
       },
       payments: { scheme: 'exact', network: PAYMENT_NETWORK, asset: PAYMENT_ASSET, priceAtomic: BRIEF_PRICE_ATOMIC, idempotency: { header: 'Idempotency-Key', replay: 'settled responses replay without a second charge' } },

@@ -12,17 +12,38 @@
   <script src="/desk-assets/desk.js" type="module"></script>
 </head>
 <body>
+  <div class="app-shell">
   <header class="masthead">
-    <div class="wrap masthead-inner">
+    <div class="masthead-inner">
       <a class="wordmark" href="/" aria-label="HubX home"><span class="brand-mark" aria-hidden="true">H</span>HubX</a>
+      <nav class="rail-nav" aria-label="Desk sections">
+        <a href="#desk">Verdicts</a>
+        <a href="#lanes">All lanes</a>
+        <a href="#books">Ledger books</a>
+        <a href="#proof-heading">Proof</a>
+      </nav>
       <div class="networks" aria-label="Networks">
         <span><i class="dot" aria-hidden="true"></i> Mainnet data</span>
         <span><i class="dot testnet" aria-hidden="true"></i> Testnet payments</span>
       </div>
+      <div class="rail-id">
+        <p class="rail-id-label">Identity</p>
+        <a href="https://sepolia.app.ens.domains/hubxdesk.eth" target="_blank" rel="noopener">hubxdesk.eth ↗</a>
+        <a href="https://hashscan.io/testnet/contract/0.0.7919997" target="_blank" rel="noopener">ERC-8004 agent #319 ↗</a>
+        <a href="https://hashscan.io/testnet/topic/0.0.11740064" target="_blank" rel="noopener">HCS ledger ↗</a>
+      </div>
     </div>
   </header>
 
-  <main class="wrap">
+  <main class="main-col">
+    <header class="topbar">
+      <span class="crumb">HubX <span>/</span> Market desk</span>
+      <span class="topbar-chips">
+        <a href="https://sepolia.app.ens.domains/hubxdesk.eth" target="_blank" rel="noopener">hubxdesk.eth</a>
+        <span class="chip">ERC-8004 #319</span>
+      </span>
+    </header>
+    <div class="wrap">
     <header class="intro">
       <div>
         <h1>Pool verdicts</h1>
@@ -34,31 +55,30 @@
       </dl>
     </header>
 
-    <section class="steps" aria-label="How HubX works">
-      <div class="step">
-        <span class="step-n" aria-hidden="true">1</span>
-        <div>
-          <h2>Pay per call</h2>
-          <p>An agent requests a verdict, gets an x402 challenge, and settles 0.01 USDC on Hedera testnet — no accounts, no subscriptions.</p>
-        </div>
-      </div>
-      <div class="step">
-        <span class="step-n" aria-hidden="true">2</span>
-        <div>
-          <h2>Evidence verdict</h2>
-          <p>60 days of SaucerSwap swaps, fees, impermanent loss, LARI rewards, and token-trust scored against native staking.</p>
-        </div>
-      </div>
-      <div class="step">
-        <span class="step-n" aria-hidden="true">3</span>
-        <div>
-          <h2>Agent acts</h2>
-          <p>The trader executes under guardrails — or refuses — and every sale, purchase, and trade lands on a public HCS ledger.</p>
-        </div>
-      </div>
+    <p class="how-line">Pay per call <span>→</span> evidence verdict <span>→</span> agent acts under guardrails. Every step on HCS.</p>
+
+    <section class="kpis" aria-label="Key numbers">
+      <div class="kpi"><dt>Top pick</dt><dd id="kpi-top-value">—</dd><p id="kpi-top-sub">Loading…</p></div>
+      <div class="kpi"><dt>Routes scored</dt><dd id="kpi-routes-value">—</dd><p id="kpi-routes-sub">SaucerSwap pools</p></div>
+      <div class="kpi"><dt>Paid calls</dt><dd id="kpi-calls-value">—</dd><p id="kpi-calls-sub">fee_in revenue</p></div>
+      <div class="kpi"><dt>Ledger events</dt><dd id="kpi-ledger-value">—</dd><p id="kpi-ledger-sub">trades + blocks</p></div>
     </section>
 
     <p id="status" class="load-status" role="status">Loading saved verdicts…</p>
+    <div class="lane-switch" role="tablist" aria-label="HubX lanes">
+      <button type="button" data-screen="routes" aria-pressed="true">Routes</button>
+      <button type="button" data-screen="eth" aria-pressed="false">ETH</button>
+      <button type="button" data-screen="meme" aria-pressed="false">Memes</button>
+      <button type="button" data-screen="price" aria-pressed="false">Price</button>
+      <button type="button" data-screen="oracle" aria-pressed="false">Oracle</button>
+      <span class="risk-switch" role="group" aria-label="Risk profile">
+        <button type="button" data-risk="conservative" aria-pressed="false">Conservative</button>
+        <button type="button" data-risk="balanced" aria-pressed="true">Balanced</button>
+        <button type="button" data-risk="aggressive" aria-pressed="false">Aggressive</button>
+      </span>
+    </div>
+
+    <div id="screen-routes">
     <div class="desk-layout" id="desk" hidden>
       <aside class="pool-panel" aria-labelledby="pools-heading">
         <header class="panel-heading"><h2 id="pools-heading">SaucerSwap pools</h2><span id="pool-count"></span></header>
@@ -98,6 +118,31 @@
       </div>
     </div>
 
+      <section class="panel all-routes" aria-labelledby="all-routes-heading">
+        <header class="panel-heading"><h2 id="all-routes-heading">Every route</h2><span id="routes-count"></span></header>
+        <div class="lane-table-wrap flush">
+          <table class="lane-table">
+            <thead><tr><th>Route</th><th>Verdict</th><th>Reason</th><th>30d APR</th><th>Venue</th></tr></thead>
+            <tbody id="routes-rows"></tbody>
+          </table>
+        </div>
+      </section>
+    </div>
+
+    <div id="screen-lane" hidden>
+      <div class="lane-screen-head">
+        <h2 id="lane-title">Lane</h2>
+        <span id="lane-updated" class="metric-note" role="status"></span>
+      </div>
+      <div id="lane-banner" class="lane-banner" hidden></div>
+      <div class="lane-grid">
+        <aside class="panel lane-list-panel" aria-label="Lane items">
+          <div class="lane-list" id="lane-list"></div>
+        </aside>
+        <section class="panel lane-detail" id="lane-detail" aria-live="polite"></section>
+      </div>
+    </div>
+
     <section class="books" aria-labelledby="books-heading">
       <div class="books-head">
         <h2 id="books-heading">Ledger books</h2>
@@ -114,29 +159,6 @@
       <ul class="books-list" id="books-list"></ul>
     </section>
 
-    <section class="lanes" aria-labelledby="lanes-heading">
-      <div class="lanes-head">
-        <div>
-          <h2 id="lanes-heading">All lanes</h2>
-          <p class="lane-sub">Every HubX lane from the synced files — verdict, reason, and action on every row.</p>
-        </div>
-        <div class="lane-tabs" role="tablist" aria-label="Lanes">
-          <button type="button" data-lane="eth" aria-pressed="true">ETH</button>
-          <button type="button" data-lane="meme" aria-pressed="false">Memes</button>
-          <button type="button" data-lane="price" aria-pressed="false">Price</button>
-          <button type="button" data-lane="oracle" aria-pressed="false">Oracle</button>
-        </div>
-      </div>
-      <div id="lane-banner" class="lane-banner" hidden></div>
-      <div class="lane-table-wrap">
-        <table class="lane-table">
-          <thead><tr><th>Asset</th><th>Verdict</th><th>Reason</th><th>Action</th></tr></thead>
-          <tbody id="lane-rows"></tbody>
-        </table>
-      </div>
-      <p class="metric-note" id="lane-status" role="status">Select a lane.</p>
-    </section>
-
     <section class="proof" aria-labelledby="proof-heading">
       <div>
         <h2 id="proof-heading">Verified testnet purchase</h2>
@@ -147,6 +169,8 @@
         <a href="https://hashscan.io/testnet/transaction/0.0.11727475-1796447878-666354604" target="_blank" rel="noopener">HCS on HashScan <span aria-hidden="true">↗</span></a>
       </div>
     </section>
+    </div>
   </main>
+  </div>
 </body>
 </html>
