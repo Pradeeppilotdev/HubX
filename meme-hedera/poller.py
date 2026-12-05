@@ -935,7 +935,7 @@ def write_verdicts(c):
                            "FROM snapshots WHERE token_id=? AND pool_id=? AND price_usd>0 "
                            "ORDER BY ts DESC LIMIT 1", (tok, pp)).fetchone()
         a_action = meme_actions.build_action(label, NAMED.get(tok, tok), tok, a_pool,
-                                             TOK_CACHE, a_snap, trust, treason)
+                                             TOK_CACHE, a_snap, trust, treason, c=c)
         verdicts.append({"id": "hedera-meme-" + NAMED.get(tok, tok).lower(),
                          "lane": "meme", "asset": NAMED.get(tok, tok), "chain": "hedera",
                          "label": label, "reason": reason,
