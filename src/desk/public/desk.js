@@ -26,6 +26,7 @@ function showPool(pool, offer) {
   for (const button of list.querySelectorAll('button')) {
     button.setAttribute('aria-pressed', String(button.dataset.pool === pool.poolId));
   }
+  document.querySelector('.verdict-panel').dataset.verdict = pool.verdict;
   text('pool-id', `${pool.poolId} · ${String(pool.version ?? '').toUpperCase()}`);
   text('pool-title', pool.pair);
   showBadge(document.getElementById('verdict-label'), pool.verdict);
@@ -108,6 +109,7 @@ async function loadBooks(ledger) {
     const usdc = (atomic) => `${(Number(atomic) / 1e6).toFixed(2)} USDC`;
     text('books-calls', String(calls));
     text('books-feein', usdc(feeIn));
+    text('books-executed', String(executed));
     text('books-net', usdc(feeIn - costOut));
     text('books-trades', `Trader-agent trades: ${executed} executed · ${rejected} rejected by guardrails · ${events.length} ledger events read live from HCS.`);
     const list = document.getElementById('books-list');
