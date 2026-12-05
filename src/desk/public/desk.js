@@ -144,3 +144,94 @@ try {
 } catch {
   status.textContent = 'Saved verdicts are unavailable. Reload to try again.';
 }
+
+// ---- All-lanes board (ETH / memes / price / oracle) ----
+const LANES = {
+  eth: { url: '/v1/eth/verdicts', qualifies: ['HOT', 'HOT_STRETCHED'] },
+  meme: { url: '/v1/meme/verdicts', qualifies: ['TOP_PICK', 'SUPPLY', 'HOT', 'HOT_STRETCHED'] },
+  price: { url: '/v1/price/verdicts', qualifies: ['BUY_ZONE', 'SHORT_ZONE', 'LONG', 'SHORT'] },
+  oracle: { url: '/v1/oracle', qualifies: ['OK', 'TIGHT', 'NONE'] },
+};
+
+function formatAction(action) {
+  if (action == null) return '—';
+  if (typeof action === 'string') return action.slice(0, 80);
+  return String(action.line || action.instruction || action.type || action.action || '—').slice(0, 80);
+}
+
+function shortAsset(asset) {
+  const value = String(asset ?? '—');
+  return /^0x[0-9a-fA-F]{40}$/.test(value) ? `${value.slice(0, 6)}…${value.slice(-4)}` : value;
+}
+
+function laneRowsFor(lane, data) {
+  if (lane === 'oracle') {
+    return (Array.isArray(data?.pools) ? data.pools : []).map((pool) => ({
+      asset: pool.pair || pool.pool_id || '—',
+      label: pool.flag || '—',
+      reason: pool.reason || '—',
+      action: pool.divergence_pct == null ? '—' : `${pool.divergence_pct}% divergence`,
+    }));
+  }
+  const items = Array.isArray(data) ? data : (data?.verdicts ?? []);
+  return items.map((verdict) => ({
+    asset: shortAsset(verdict.readings?.symbol || verdict.asset || verdict.id),
+    label: verdict.label || '—',
+    reason: verdict.reason || '—',
+    action: formatAction(verdict.action),
+  }));
+}
+
+async function loadLane(lane) {
+  const config = LANES[lane];
+  for (const button of document.querySelectorAll('[data-lane]')) {
+    button.setAttribute('aria-pressed', String(button.dataset.lane === lane));
+  }
+  const rowsEl = document.getElementById('lane-rows');
+  const banner = document.getElementById('lane-banner');
+  const laneStatus = document.getElementById('lane-status');
+  banner.hidden = true;
+  rowsEl.replaceChildren();
+  laneStatus.textContent = 'Loading lane…';
+  try {
+    const response = await fetch(config.url);
+    if (!response.ok) throw new Error(String(response.status));
+    const data = await response.json();
+    const rows = laneRowsFor(lane, data);
+    rowsEl.replaceChildren(...rows.slice(0, 50).map((row) => {
+      const tr = document.createElement('tr');
+      const assetCell = document.createElement('td');
+      assetCell.textContent = row.asset;
+      const labelCell = document.createElement('td');
+      const badge = document.createElement('span');
+      badge.className = 'verdict-badge';
+      badge.dataset.label = row.label;
+      badge.textContent = row.label;
+      labelCell.append(badge);
+      const reasonCell = document.createElement('td');
+      reasonCell.textContent = row.reason;
+      reasonCell.title = row.reason;
+      const actionCell = document.createElement('td');
+      actionCell.textContent = row.action;
+      tr.append(assetCell, labelCell, reasonCell, actionCell);
+      return tr;
+    }));
+    const qualifies = rows.some((row) => config.qualifies.includes(row.label));
+    if (!qualifies) {
+      const closest = rows.filter((row) => row.label === 'WAIT').slice(0, 3);
+      banner.hidden = false;
+      banner.textContent = closest.length
+        ? `NOTHING_QUALIFIES on the ${lane} lane right now. Closest WAITs: ${closest.map((row) => `${row.asset} — ${row.reason}`).join(' · ')}`
+        : `NOTHING_QUALIFIES on the ${lane} lane right now.`;
+    }
+    const generated = data?.generated_at ? ` Generated ${data.generated_at}.` : '';
+    laneStatus.textContent = `${rows.length} verdicts on the ${lane} lane.${generated}`;
+  } catch {
+    laneStatus.textContent = `Lane unavailable right now (file not synced yet). The Hedera routes lane above is unaffected.`;
+  }
+}
+
+for (const button of document.querySelectorAll('[data-lane]')) {
+  button.addEventListener('click', () => loadLane(button.dataset.lane));
+}
+loadLane('eth');

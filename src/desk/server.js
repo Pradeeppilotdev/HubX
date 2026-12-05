@@ -91,16 +91,23 @@ export function createDeskApp({ paymentServer, payTo, logLedger, topicId, verdic
     let details;
     try {
       if (!state?.result || !context.result.success || !transaction) throw new Error('Missing settled HubX request');
-      details = state.path === MARKET_PATH ? makePaymentAudit(context, state.result) : {
-        asset: state.asset,
-        verdict: state.result.verdict,
-        verdictId: state.result.route.id,
-        verdictAsOf: state.result.asOf,
-        paymentNetwork: context.requirements.network,
-        assetId: context.requirements.asset,
-        amountAtomic: context.result.amount ?? context.requirements.amount,
-        paymentTransaction: transaction,
-      };
+      details = state.path === MARKET_PATH ? makePaymentAudit(context, state.result)
+        : state.path === VERDICT_PATH ? {
+          asset: state.asset,
+          verdict: state.result.verdict,
+          verdictId: state.result.route.id,
+          verdictAsOf: state.result.asOf,
+          paymentNetwork: context.requirements.network,
+          assetId: context.requirements.asset,
+          amountAtomic: context.result.amount ?? context.requirements.amount,
+          paymentTransaction: transaction,
+        } : {
+          lane: state.result.lane,
+          paymentNetwork: context.requirements.network,
+          assetId: context.requirements.asset,
+          amountAtomic: context.result.amount ?? context.requirements.amount,
+          paymentTransaction: transaction,
+        };
       const record = await logLedger({ type: 'call', details });
       // Seller-side revenue booking: every settled call is fee_in income for
       // the desk account, whoever the buyer is (external agents included).
@@ -111,7 +118,7 @@ export function createDeskApp({ paymentServer, payTo, logLedger, topicId, verdic
           type: 'fee_in',
           details: {
             actor: 'hubx-desk',
-            kind: state.path === MARKET_PATH ? 'market_brief_sale' : 'verdict_sale',
+            kind: state.path === MARKET_PATH ? 'market_brief_sale' : state.path === VERDICT_PATH ? 'verdict_sale' : 'lane_sale',
             amountAtomic: context.result.amount ?? context.requirements.amount,
             asset: context.requirements.asset,
             paymentTransaction: transaction,
@@ -152,6 +159,18 @@ export function createDeskApp({ paymentServer, payTo, logLedger, topicId, verdic
     [`GET ${VERDICT_PATH}`]: {
       accepts,
       description: 'A HubX verdict for one Hedera liquidity pool',
+      mimeType: 'application/json',
+      extensions: IDEMPOTENCY_EXTENSION,
+    },
+    'GET /v1/meme/full': {
+      accepts,
+      description: 'Full Hedera meme-lane verdicts (HubX)',
+      mimeType: 'application/json',
+      extensions: IDEMPOTENCY_EXTENSION,
+    },
+    'GET /v1/price/full': {
+      accepts,
+      description: 'Full Hyperliquid price-lane verdicts (HubX)',
       mimeType: 'application/json',
       extensions: IDEMPOTENCY_EXTENSION,
     },
@@ -221,6 +240,81 @@ export function createDeskApp({ paymentServer, payTo, logLedger, topicId, verdic
     if (!data) return response.status(503).json({ error: 'Meme lane verdicts unavailable' });
     return response.json(Array.isArray(data) ? { count: data.length, verdicts: data.slice(0, 50) } : data);
   });
+  const priceVerdictsPath = process.env.PRICE_VERDICTS_PATH
+    ?? fileURLToPath(new URL('../../price-lane/out/verdicts.json', import.meta.url));
+  const oraclePath = process.env.ORACLE_PATH
+    ?? fileURLToPath(new URL('../../oracle/out/oracle.json', import.meta.url));
+  app.get('/v1/price/verdicts', async (_request, response) => {
+    response.set('Cache-Control', 'no-store');
+    const data = await readEthFile(priceVerdictsPath);
+    if (!data) return response.status(503).json({ error: 'Price lane verdicts unavailable' });
+    return response.json(Array.isArray(data) ? { count: data.length, verdicts: data.slice(0, 50) } : data);
+  });
+  app.get('/v1/oracle', async (_request, response) => {
+    response.set('Cache-Control', 'no-store');
+    const data = await readEthFile(oraclePath);
+    if (!data) return response.status(503).json({ error: 'Oracle lane unavailable' });
+    return response.json(data);
+  });
+
+  // Paid full-lane endpoints (x402, idempotent replay via the same cache).
+  function lanePaidRoute(path, filePath, lane) {
+    app.get(path, async (request, response, next) => {
+      const rawKey = request.headers['idempotency-key'];
+      const idempotencyKey = typeof rawKey === 'string' && rawKey.length >= 1 && rawKey.length <= 128 ? rawKey : null;
+      const cacheKey = idempotencyKey ? `${path}:lane:${idempotencyKey}` : null;
+      if (cacheKey && idempotentCache.has(cacheKey)) {
+        response.set('Cache-Control', 'no-store').set('HubX-Idempotent-Replay', 'true');
+        return response.json(idempotentCache.get(cacheKey));
+      }
+      const data = await readEthFile(filePath);
+      if (!data) return response.status(503).json({ error: 'Lane verdicts unavailable' });
+      response.set('Cache-Control', 'no-store');
+      const state = { asset: 'lane', path, response, requestTarget: request.originalUrl, cacheKey };
+      requests.run(state, next);
+    }, paywall, async (_request, response) => {
+      const state = requests.getStore();
+      const data = await readEthFile(filePath);
+      if (!data) return response.status(503).json({ error: 'Lane verdicts unavailable' });
+      const result = { type: 'lane_verdicts', lane, network: PAYMENT_NETWORK, asOf: new Date().toISOString(), data };
+      cacheResult(state.cacheKey, result);
+      return response.json(result);
+    });
+  }
+  lanePaidRoute('/v1/meme/full', memeVerdictsPath, 'meme');
+  lanePaidRoute('/v1/price/full', priceVerdictsPath, 'price');
+
+  async function readLaneBoard(lane) {
+    const paths = { eth: ethVerdictsPath, meme: memeVerdictsPath, price: priceVerdictsPath, oracle: oraclePath };
+    const data = await readEthFile(paths[lane]);
+    if (!data) return null;
+    if (lane === 'oracle') {
+      const pools = Array.isArray(data.pools) ? data.pools : [];
+      return {
+        lane,
+        generatedAt: data.generated_at ?? null,
+        count: pools.length,
+        rows: pools.slice(0, 50).map((pool) => ({
+          asset: pool.pair || pool.pool_id || '—',
+          label: pool.flag || '—',
+          reason: pool.reason || '—',
+          action: pool.divergence_pct == null ? '—' : `${pool.divergence_pct}% divergence`,
+        })),
+      };
+    }
+    const items = Array.isArray(data) ? data : (data.verdicts ?? []);
+    return {
+      lane,
+      generatedAt: data.generated_at ?? null,
+      count: items.length,
+      rows: items.slice(0, 50).map((verdict) => ({
+        asset: verdict.readings?.symbol || verdict.asset || verdict.id || '—',
+        label: verdict.label || '—',
+        reason: verdict.reason || '—',
+        action: verdict.action == null ? '—' : (typeof verdict.action === 'string' ? verdict.action : (verdict.action.line || verdict.action.type || '—')),
+      })),
+    };
+  }
 
   // Agent discovery: A2A-style agent card + MCP tools (free summaries;
   // the full verdict evidence remains the paid x402 REST endpoint).
@@ -259,7 +353,7 @@ export function createDeskApp({ paymentServer, payTo, logLedger, topicId, verdic
         tags: ['hedera', 'defi', 'saucerswap', 'x402', 'liquidity'],
       }],
       endpoints: {
-        rest: { verdict: `${base}${VERDICT_PATH}`, market: `${base}${MARKET_PATH}`, pools: `${base}/v1/pools`, ethVerdicts: `${base}/v1/eth/verdicts`, ethLeaderboards: `${base}/v1/eth/leaderboards`, memeVerdicts: `${base}/v1/meme/verdicts` },
+        rest: { verdict: `${base}${VERDICT_PATH}`, market: `${base}${MARKET_PATH}`, pools: `${base}/v1/pools`, ethVerdicts: `${base}/v1/eth/verdicts`, ethLeaderboards: `${base}/v1/eth/leaderboards`, memeVerdicts: `${base}/v1/meme/verdicts`, memeFull: `${base}/v1/meme/full`, priceVerdicts: `${base}/v1/price/verdicts`, priceFull: `${base}/v1/price/full`, oracle: `${base}/v1/oracle` },
         mcp: `${base}/mcp`,
       },
       payments: { scheme: 'exact', network: PAYMENT_NETWORK, asset: PAYMENT_ASSET, priceAtomic: BRIEF_PRICE_ATOMIC, idempotency: { header: 'Idempotency-Key', replay: 'settled responses replay without a second charge' } },
@@ -273,6 +367,7 @@ export function createDeskApp({ paymentServer, payTo, logLedger, topicId, verdic
       const out = await handleMcp(request.body, {
         readPools: () => readPoolSummaries({ path: verdictPath }),
         readBooks,
+        readLane: readLaneBoard,
       });
       if (out === null) return response.status(204).end();
       return response.json(out);

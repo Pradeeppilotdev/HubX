@@ -114,6 +114,29 @@
       <ul class="books-list" id="books-list"></ul>
     </section>
 
+    <section class="lanes" aria-labelledby="lanes-heading">
+      <div class="lanes-head">
+        <div>
+          <h2 id="lanes-heading">All lanes</h2>
+          <p class="lane-sub">Every HubX lane from the synced files — verdict, reason, and action on every row.</p>
+        </div>
+        <div class="lane-tabs" role="tablist" aria-label="Lanes">
+          <button type="button" data-lane="eth" aria-pressed="true">ETH</button>
+          <button type="button" data-lane="meme" aria-pressed="false">Memes</button>
+          <button type="button" data-lane="price" aria-pressed="false">Price</button>
+          <button type="button" data-lane="oracle" aria-pressed="false">Oracle</button>
+        </div>
+      </div>
+      <div id="lane-banner" class="lane-banner" hidden></div>
+      <div class="lane-table-wrap">
+        <table class="lane-table">
+          <thead><tr><th>Asset</th><th>Verdict</th><th>Reason</th><th>Action</th></tr></thead>
+          <tbody id="lane-rows"></tbody>
+        </table>
+      </div>
+      <p class="metric-note" id="lane-status" role="status">Select a lane.</p>
+    </section>
+
     <section class="proof" aria-labelledby="proof-heading">
       <div>
         <h2 id="proof-heading">Verified testnet purchase</h2>

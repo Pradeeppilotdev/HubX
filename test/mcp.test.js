@@ -16,7 +16,7 @@ describe('MCP handler', () => {
 
   test('tools/list exposes the three free-summary tools', async () => {
     const out = await handleMcp({ jsonrpc: '2.0', id: 2, method: 'tools/list' }, deps);
-    assert.deepEqual(out.result.tools.map((tool) => tool.name), ['list_pools', 'get_pool_summary', 'get_ledger_books']);
+    assert.deepEqual(out.result.tools.map((tool) => tool.name), ['list_pools', 'get_pool_summary', 'get_ledger_books', 'get_lane_board']);
   });
 
   test('tools/call get_pool_summary returns the pool or an error', async () => {
