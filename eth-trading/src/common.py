@@ -47,8 +47,23 @@ STABLES = {
     "0x8e870d67f660d95d5be530380d0ec0bd388289e1": "USDP",
     "0x6440f144b7e50d6a8439336510312d2f54beb01d": "BOLD",
 }
+# Stablecoins that are never pricing quotes but must never enter the pot (names confirmed on-chain 2026-12-05)
+NON_QUOTE_STABLES = {
+    "0xcacd6fd266af91b8aed52accc382b4e165586e29": "frxUSD (Frax USD)",
+    "0xaca92e438df0b2401ff60da7e4337b687a2435da": "mUSD (MetaMask USD)",
+    "0x7c135549504245b5eae64fc0e99fa5ebabb8e35d": "FIDD (Fidelity Digital Dollar)",
+    "0xb58e61c3098d85632df34eecfb899a1ed80921cb": "ZCHF (Frankencoin, CHF)",
+    "0xfa2b947eec368f42195f24f36d2af29f7c24cec2": "USDf (Falcon USD)",
+    "0x35d8949372d46b7a3d5a56006ae77b215fc69bc0": "bUSD0 (Bond USD0)",
+    "0x4f8e5de400de08b164e7421b3ee387f461becd1a": "USDD",
+    "0x9d39a5de30e57443bff2a8307a4256c8797a3497": "sUSDe (Staked USDe)",
+    "0x1abaea1f7c830bd89acc67ec4af516284b1bc33c": "EURC (Euro Coin)",
+    "0x5f7827fdeb7c20b443265fc2f40845b715385ff2": "EURCV (EUR CoinVertible)",
+}
 STABLE_SYMBOLS = {"USDC", "USDT", "DAI", "FRAX", "USDE", "PYUSD", "LUSD", "GHO", "CRVUSD", "TUSD", "USDS",
-                  "FDUSD", "RLUSD", "USD0", "SUSD", "USDP", "BOLD", "SUSDE", "SDAI", "SUSDS", "USDTB", "EURC", "EUROC", "EURCV", "EURE", "EURS", "EURT", "AEUR"}
+                  "FDUSD", "RLUSD", "USD0", "SUSD", "USDP", "BOLD", "SUSDE", "SDAI", "SUSDS", "USDTB", "EURC", "EUROC", "EURCV", "EURE", "EURS", "EURT", "AEUR",
+                  "FRXUSD", "MUSD", "FIDD", "ZCHF", "USDF", "BUSD0", "USDD", "SFRXUSD", "USD1", "USDG", "USDA", "DEUSD", "SDEUSD",
+                  "USR", "WUSDM", "USDM", "AUSD", "EUSD", "MKUSD"}
 QUOTE_RANK = {**{a: 0 for a in STABLES}, WETH: 1, WBTC: 2}
 
 
@@ -57,7 +72,10 @@ def now_iso():
 
 
 def is_stable(addr, symbol):
-    return addr.lower() in STABLES or (symbol or "").upper() in STABLE_SYMBOLS
+    """Known stablecoin by address or symbol. pot.py also detects unknown ones: symbol contains "USD" and the
+    on-chain price of its deepest pool is within 2% of $1."""
+    a = addr.lower()
+    return a in STABLES or a in NON_QUOTE_STABLES or (symbol or "").upper() in STABLE_SYMBOLS
 
 
 def load_env():
@@ -180,9 +198,21 @@ def graph(protocol, query, variables=None):
     raise SourceError(f"graph {protocol} errors: {msg}")
 
 
+RL_COOLDOWN = 300           # an endpoint that is still rate-limited after its retries is skipped this long
+_rl_until = {}
+
+
 def _rpc1(name, method, params, retries=3):
-    res = post_json("rpc:" + name, ENDPOINTS[name][0], {"jsonrpc": "2.0", "id": 1, "method": method, "params": params},
-                    retries=retries)
+    if time.time() < _rl_until.get(name, 0):
+        raise SourceError(f"{name} cooling down after rate limit")
+    try:
+        res = post_json("rpc:" + name, ENDPOINTS[name][0], {"jsonrpc": "2.0", "id": 1, "method": method, "params": params},
+                        retries=retries)
+    except SourceError as e:
+        if "429" in str(e) or "rate limit" in str(e):
+            _rl_until[name] = time.time() + RL_COOLDOWN
+            logging.getLogger("rpc").warning("%s rate-limited; skipping it for %ds", name, RL_COOLDOWN)
+        raise
     if "error" in res:
         raise SourceError(json.dumps(res["error"])[:300])
     return res["result"]

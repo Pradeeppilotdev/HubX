@@ -53,7 +53,7 @@ if run:
       "the current GMGN set, and that are its first credible liquid WETH/stable market, can enter the Fresh lane.")
     sec = dict(q("SELECT status, count(*) FROM security_cache GROUP BY 1"))
     w(f"- **GoPlus security** (12h cache): PASS {sec.get('PASS', 0)}, FAIL {sec.get('FAIL', 0)}, UNRESOLVED {sec.get('UNRESOLVED', 0)}. "
-      "An UNRESOLVED token can sit in the pot, but its verdict is UNTRUSTED until GoPlus answers.")
+      "An UNRESOLVED token keeps its normal verdict with security 'pending' and 'security check pending' in the reason; only a FAIL makes it UNTRUSTED. Missing honeypot / sell-tax fields come from honeypot.is.")
     n_idx = one("SELECT count(*) FROM v4_pools")
     n_hook = one("SELECT count(*) FROM v4_pools WHERE hooks != '0x' || substr('0000000000000000000000000000000000000000', 1, 40)")
     v4_pot = q("""SELECT v.hooks FROM pot p JOIN pool_epochs e USING(epoch_id) JOIN v4_pools v ON v.pool_id = e.pool
@@ -119,7 +119,10 @@ for v in sorted(vs, key=lambda v: (order.get(v["label"], 9), v["readings"]["lane
       f"{(dv.get('1h') or {}).get('state', '—') if dv.get('status') == 'OK' else dv.get('status', '—')} | "
       f"{(dv.get('funding') or {}).get('state', '—') if dv.get('status') == 'OK' else '—'} |")
 w("\nTrust is security (GoPlus) + pool authority (approved factory, or verified v4 PoolId without a custom hook) + pool "
-  "stability (no > 25% net liquidity pull in 24h, no pool change in 24h). Pool size is not a trust criterion.\n")
+  "stability (no > 25% net liquidity pull in 24h on the current pool; a main-pool change in the last 24h is UNTRUSTED only "
+  "if the new pool is shallower or unverified, while a move to a deeper verified pool keeps the verdict with a \"Main pool "
+  "moved to a deeper pool\" note). Pool size is not a trust criterion. Stablecoins (known list, or a 30-day price within "
+  "$0.97–$1.03 with daily volatility ≤ 0.5%) are excluded from the pot.\n")
 thin = [v for v in vs if (v["readings"].get("thin_pool") or {}).get("thin")]
 w(f"### Thin pools ({len(thin)})\n")
 w("Pools under $100k keep their normal verdict and get a warning with the largest buy that keeps estimated price impact "

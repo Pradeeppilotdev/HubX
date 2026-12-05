@@ -43,6 +43,8 @@ The VPS folder isn't a git clone. To commit, copy it into a clone without `.env`
    - *Transactions* are 24h Swap events summed across the token's measured approved pools: up to 3 deepest per venue type, PancakeSwap's 12 deepest, and v4's 3 deepest by in-range depth.
    - Missing evidence fails as UNRESOLVED and never passes.
    - GoPlus security (cached 12h) applies to both lanes. FAIL means honeypot, can't sell all, can't buy, tax ≥ 10%, or pausable transfers with a live owner.
+   - **When GoPlus omits fields:** GoPlus leaves out `is_honeypot` and the sell tax for most proxy contracts (`is_proxy=1`). The missing fields are then filled from honeypot.is (`/v2/IsHoneypot`, keyless; it simulates a buy and a sell), and the source becomes `goplus:token_security/1+honeypot.is`.
+   - **Retries:** a token still unresolved is retried after 50 minutes. A failed or rate-limited call is never cached as checked, and GoPlus 4029 backs off 15, 30 and then 60 s. Batches are 10 tokens per call.
 
 4. **Pot and rotation.**
    - Size: target 150, soft minimum 100 (reported, never padded), hard maximum 200.
@@ -50,6 +52,11 @@ The VPS folder isn't a git clone. To commit, copy it into a clone without `.env`
    - Removal is immediate for a security failure, an invalid pool, an unusable price or a liquidity collapse.
    - Otherwise a token leaves after 3 runs absent from GMGN, 6h without meaningful swaps, or 2 liquidity failures.
    - Majors (ETH, BTC, gold) are benchmarks outside the count.
+   - **Stablecoins and other pegged assets are excluded** (they never trend and waste slots). Freed slots go back to the Picker; the gates are unchanged. A token is excluded when either of these holds:
+     - **Known list:** its address is in `STABLES` / `NON_QUOTE_STABLES` or its symbol is in `STABLE_SYMBOLS` (in `src/common.py`). The list covers USDC, USDT, DAI, USDe, sUSDe, frxUSD, sfrxUSD, PYUSD, FDUSD, crvUSD, GHO, USDS, LUSD and RLUSD, plus others found in the pot or in GMGN rankings (names confirmed on-chain): mUSD, FIDD, ZCHF, USDf, bUSD0, USDD, USD1, EURC, EURCV and more.
+     - **Behaviour:** over the last 30 days every daily price is within $0.97–$1.03, and the stdev of daily log returns is ≤ 0.5%. Prices come from the Uniswap v3 token entity (v2 for v2-only tokens), and at least 25 daily prices are needed to judge. Each result is cached 7 days in `kv` under `stable_check:<token>`.
+
+     An incumbent stablecoin is removed with reason "stablecoin". The current exclusions are in `kv` under `stables_excluded`.
 
 5. **Tracking (every 2 min).** `eth_getLogs` collects Swap/Mint/Burn for v2, v3 and PancakeSwap pools from free public RPCs, with the Uniswap subgraph as fallback for v2/v3.
    - **v4 logs:** Swap and ModifyLiquidity come from the PoolManager, filtered by topic1 = PoolId. Swap amounts are the swapper's deltas and are negated into pool flow, verified against receipts.
@@ -60,17 +67,26 @@ The VPS folder isn't a git clone. To commit, copy it into a clone without `.env`
 6. **Signals.**
    - **Readings** follow `Petty_Larceny_Formulas.md`; interpretation notes are in `REPORT.md`. Hyperliquid derivatives rules apply where a perp exists.
    - **Trust = security (GoPlus) + pool authority + pool stability.** A verdict is UNTRUSTED for:
-     - security not PASS;
+     - a security FAIL (pending security does not make a verdict UNTRUSTED);
      - a v4 custom hook;
      - unreadable liquidity;
-     - a net liquidity pull of more than 25% in 24h, or a removal of unresolved size;
-     - an authoritative pool change within 24h.
+     - a net liquidity pull of more than 25% in 24h on the current pool, or a removal of unresolved size;
+     - a main-pool change within 24h to a **shallower or unverified** pool (an unverified pool is a v4 pool whose PoolId doesn't hash from its key, or one with a hook), or where the new pool's depth was never measured.
 
      Pool size is not a trust criterion.
+   - **Security pending.** If GoPlus and honeypot.is together can't answer the honeypot and sell-tax questions, the token keeps the verdict its readings give. `readings.trust.security` is then `"pending"` and the reason ends with *"; security check pending"*. Today that happens when honeypot.is has no pair (404) or its simulated buy reverts; neither counts as a FAIL.
+   - **Old pool depth unknown.** For a move to a verified pool whose depth is known, where the old pool was never measured, the verdict is kept with the note *"pool moved, old depth unknown (…)"*.
+   - **Main pool moved to a deeper pool.** A move to a deeper, verified pool (v2/v3/PancakeSwap via an approved factory, or v4 with no hooks) keeps the normal verdict. The reason gets a note, for example *"Main pool moved to a deeper pool (v3 0x4786…4c0f -> v3 0xea4b…2ab6, liquidity $454,787 -> $686,794)"*. Depth is the old epoch's last on-chain liquidity reading against the new epoch's first, and the new pool is followed from then on. Re-entering the pot on the same pool isn't a pool change.
    - **Thin pools (< $100k)** keep their normal verdict plus a warning in `reason` and `readings.thin_pool`, for example *"thin pool: pool is $27.6k; keep buys under ~$250 to stay under 2% impact"*.
      - The size comes from read-only on-chain quotes of the pool itself: UniswapV2Router02 `getAmountsOut`, Uniswap QuoterV2, PancakeSwap QuoterV2, Uniswap V4Quoter.
      - The quotes cover a $5–$20k ladder. Impact is measured against a $1 quote, so the pool fee cancels out, including v4 dynamic fees. The size is interpolated at 2% and re-quoted every 10 minutes.
      - Quotes run the real pool code, so tick crossings and hook logic are included.
+   - **NO_DATA** means 5 or more of the 9 readings are UNRESOLVED. On 2026-12-05 it had three causes, none a bug:
+     - the main pool has fewer than 12 of 40 three-minute bins with trades in 120m;
+     - most trading happens on a shallower approved pool (the authoritative pool is the deepest, by design);
+     - the epoch is under 40 minutes old and resolves on its own.
+
+     Ingestion matched on-chain Swap logs for 124 of 125 swaps on the quiet pools; the one missing swap was within the cursor's lag.
    - **Label precedence:** UNTRUSTED > NO_DATA > COOLED > HOT_STRETCHED > COOLING > HOT > WAIT.
    - Label changes go to `verdict_history` and are scored at 1h, 6h and 24h.
 
@@ -101,10 +117,11 @@ Each job logs its requests by source to `logs/collector.log`, and daily totals a
 - The first tick-map fetch takes about 6 minutes for about 600 pools.
 - A batch of new epochs makes the next tracking cycle about 250 s and about 500 RPC calls.
 
+**RPC cooldown:** an endpoint still returning HTTP 429 after its retries is skipped for 5 minutes. On 2026-12-05 Tenderly stayed rate-limited and stretched one pot run to 892 s; the cooldown sends those calls to the next endpoint straight away.
+
 **Steady state:** the pot run takes 3–6 minutes per hour (most of it GoPlus pacing when many tokens enter) and blocks the 2-minute cycle while it runs. The cursors catch up without gaps.
 
 ## Open items
 
 - **No `UNISWAP_API_KEY` exists**, so every `action` is `null` with "quote unavailable: no API key". Thin-pool sizing doesn't need it, because it uses on-chain quoters.
-- **The pool-change rule is sensitive to venue changes.** Moving a token to a deeper v4 pool counts as a pool change, so that token is UNTRUSTED for 24h.
 - **OI direction over 24h** needs 24h of our own 5-minute polls before it resolves.
