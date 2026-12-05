@@ -16,6 +16,8 @@ let currentOffer = null;
 let topPoolGlobal = null;
 let poolFilter = 'all';
 let poolQuery = '';
+let currentProfile = 'balanced';
+let currentSizeScale = 1;
 let ledgerTopicId = null;
 
 let storedTheme = null;
@@ -60,6 +62,14 @@ function showPool(pool, offer) {
   text('scored-at', `${time.format(new Date(pool.scoredAt))} UTC`);
   const target = new URL(offer.path, window.location.origin);
   target.searchParams.set('asset', pool.poolId);
+  const agentAction = {
+    TOP_PICK: 'May supply on testnet after purchase — guardrails can only tighten',
+    SUPPLY: 'May supply on testnet after purchase',
+    WAIT: 'No trade — the agent refuses WAIT verdicts',
+    AVOID: 'Blocked — AVOID is never executed',
+  };
+  text('agent-action-outcome', agentAction[pool.verdict] || '—');
+  text('agent-action-profile', `${currentProfile} · size ×${currentSizeScale}`);
   text('command', `GET ${target.pathname}${target.search}`);
   fullRequest = `curl -i '${target.href}'`;
   copy.textContent = 'Copy request';
@@ -338,7 +348,9 @@ async function loadBooks(ledger) {
 try {
   const response = await fetch('/v1/pools');
   if (!response.ok) throw new Error();
-  const { pools, offer, ledger } = await response.json();
+  const { pools, offer, ledger, profile: initialProfile, sizeScale: initialSizeScale } = await response.json();
+  if (initialProfile) currentProfile = initialProfile;
+  if (initialSizeScale != null) currentSizeScale = initialSizeScale;
   loadBooks(ledger);
   if (!pools.length) {
     status.textContent = 'No pool verdicts are available in this snapshot.';
@@ -676,7 +688,9 @@ async function reloadPools() {
   try {
     const response = await fetch(`/v1/pools?risk=${laneState.risk}`);
     if (!response.ok) return;
-    const { pools, offer } = await response.json();
+    const { pools, offer, profile: nextProfile, sizeScale: nextSizeScale } = await response.json();
+    if (nextProfile) currentProfile = nextProfile;
+    if (nextSizeScale != null) currentSizeScale = nextSizeScale;
     currentPools = pools;
     currentOffer = offer;
     renderPoolList();

@@ -567,3 +567,36 @@ a { color: inherit; }
   .rail-group { display: none; }
   .rail-nav a { white-space: nowrap; flex: none; }
 }
+
+/* ---- Balance the workspace, kill badge sheen, subtle violet dark shade ---- */
+.verdict-badge[data-label="TOP_PICK"]::after { display: none; }
+.pool-list { max-height: 470px; overflow-y: auto; scrollbar-width: thin; }
+.pool-list button { padding: 8px 10px; }
+.pool-tools { padding: 10px 12px 2px; }
+.filter-chips button { min-height: 28px; }
+.grp-label { margin: 10px 10px 3px; }
+.agent-rows { display: grid; gap: 0; }
+.agent-rows > div { display: flex; align-items: baseline; justify-content: space-between; gap: 14px; padding: 9px 2px; border-top: 1px solid var(--border); font-size: 13px; }
+.agent-rows span { color: var(--muted-foreground); }
+.agent-rows strong { font-weight: 600; text-align: right; }
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --glow-a: rgb(139 92 246 / 0.13);
+    --glow-b: rgb(99 102 241 / 0.10);
+    --glow-c: rgb(192 132 252 / 0.08);
+    --sidebar-bg: #0e0c14;
+  }
+  :root:not([data-theme="light"]) .main-col {
+    background: linear-gradient(180deg, rgb(139 92 246 / 0.075), rgb(139 92 246 / 0.02) 340px, transparent 580px), var(--card);
+  }
+}
+:root[data-theme="dark"] {
+  --glow-a: rgb(139 92 246 / 0.13);
+  --glow-b: rgb(99 102 241 / 0.10);
+  --glow-c: rgb(192 132 252 / 0.08);
+  --sidebar-bg: #0e0c14;
+}
+:root[data-theme="dark"] .main-col {
+  background: linear-gradient(180deg, rgb(139 92 246 / 0.075), rgb(139 92 246 / 0.02) 340px, transparent 580px), var(--card);
+}
