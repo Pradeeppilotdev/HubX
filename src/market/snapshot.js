@@ -1,3 +1,4 @@
+import { setTimeout as delay } from 'node:timers/promises';
 import { decodePoolLog } from './events.js';
 
 const NETWORKS = {
@@ -13,22 +14,53 @@ const NETWORKS = {
   },
 };
 const ENTITY_ID = /^\d+\.\d+\.\d+$/;
+const RETRYABLE_HTTP = new Set([408, 429, 502, 503, 504]);
+const RETRYABLE_NETWORK = new Set([
+  'ECONNRESET', 'EPIPE', 'ETIMEDOUT', 'EAI_AGAIN', 'UND_ERR_SOCKET',
+  'UND_ERR_CONNECT_TIMEOUT', 'UND_ERR_HEADERS_TIMEOUT', 'UND_ERR_BODY_TIMEOUT',
+]);
+const MAX_JSON_ATTEMPTS = 4;
 
 export function getMarketNetwork(network) {
   if (!Object.hasOwn(NETWORKS, network)) throw new Error('Network must be mainnet or testnet');
   return NETWORKS[network];
 }
 
-async function getJson(url, fetchImpl) {
-  const response = await fetchImpl(url, {
-    headers: { accept: 'application/json' },
-    signal: AbortSignal.timeout(12_000),
-  }).catch((error) => {
-    const reason = error.cause?.code ?? error.message;
-    throw new Error(`Could not reach ${url.host}${url.pathname} (${reason})`, { cause: error });
-  });
-  if (!response.ok) throw new Error(`${url.host}${url.pathname} returned HTTP ${response.status}`);
-  return response.json();
+export async function getJson(url, fetchImpl) {
+  const endpoint = `${url.host}${url.pathname}`;
+  for (let attempt = 1; ; attempt++) {
+    let response;
+    let waitMs = 500 * 2 ** (attempt - 1);
+    try {
+      response = await fetchImpl(url, {
+        headers: { accept: 'application/json' },
+        signal: AbortSignal.timeout(12_000),
+      });
+      if (response.ok) return await response.json();
+    } catch (error) {
+      if (error instanceof SyntaxError) throw error;
+      const code = error.cause?.code ?? error.code;
+      const transient = error.name === 'TimeoutError' || RETRYABLE_NETWORK.has(code);
+      if (!transient || attempt >= MAX_JSON_ATTEMPTS) {
+        throw new Error(`Could not reach ${endpoint} (${code ?? error.message})`, { cause: error });
+      }
+    }
+
+    if (response && !response.ok) {
+      const retryAfter = response.headers.get('retry-after');
+      if (retryAfter) {
+        const seconds = Number(retryAfter);
+        if (Number.isFinite(seconds) && seconds >= 0) waitMs = Math.max(waitMs, seconds * 1000);
+        else if (Number.isFinite(Date.parse(retryAfter))) waitMs = Math.max(waitMs, Date.parse(retryAfter) - Date.now());
+      }
+      await response.body?.cancel().catch(() => {});
+      if (!RETRYABLE_HTTP.has(response.status) || attempt >= MAX_JSON_ATTEMPTS || waitMs > 30_000) {
+        throw new Error(`${endpoint} returned HTTP ${response.status}`);
+      }
+    }
+
+    await delay(waitMs);
+  }
 }
 
 function list(value, source) {
@@ -71,6 +103,12 @@ function normalizePool(row, version) {
     feeBps: version === 'v1' ? 30 : row.fee / 100,
     liquidityUsd: valueA === null || valueB === null ? null : valueA + valueB,
   };
+}
+
+export async function readV2Pools(network, fetchImpl) {
+  const { saucerSwap } = getMarketNetwork(network);
+  const data = await getJson(new URL('/v2/pools', saucerSwap), fetchImpl);
+  return list(data, 'SaucerSwap V2 pools').map((pool) => normalizePool(pool, 'v2'));
 }
 
 export async function readPoolEvents(pool, mirror, from, to, maxPages, fetchImpl) {
@@ -137,11 +175,11 @@ export async function readMarketPools(network, tokenIds, fetchImpl) {
   }
   const [v1, v2] = await Promise.all([
     getJson(new URL('/pools', config.saucerSwap), fetchImpl),
-    getJson(new URL('/v2/pools', config.saucerSwap), fetchImpl),
+    readV2Pools(network, fetchImpl),
   ]);
   const candidates = [
     ...list(v1, 'SaucerSwap V1 pools').map((row) => normalizePool(row, 'v1')),
-    ...list(v2, 'SaucerSwap V2 pools').map((row) => normalizePool(row, 'v2')),
+    ...v2,
   ].sort((a, b) => (b.liquidityUsd ?? -1) - (a.liquidityUsd ?? -1));
 
   const poolById = new Map();

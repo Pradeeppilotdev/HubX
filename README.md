@@ -56,6 +56,20 @@ Both reports summarize the same collected history. Volume is per pool, so each
 swap hop contributes to the pool that emitted it. The output file is replaced
 after the full backfill succeeds.
 
+To add the mainnet HBAR/USDC and HBAR/SAUCE V2 pools and the current LARI epoch:
+
+```sh
+nohup npm run market:backfill -- --extend market-backfill.json --output market-backfill-v2.json >market-backfill-v2.log 2>&1 &
+```
+
+The command prints the discovered pool IDs before it reads their history and
+reports progress after each pool-day. Rerunning the same command reuses
+completed pool-days from `.hubx-backfill-cache`. It appends both pools and
+their 30- and 60-day report rows to the existing data.
+`rewards` contains the current epoch's UTC dates and per-pool allocations in
+whole tokens. Pools outside LARI have null allocations. V2 pools with no weight
+for a reward currency have zero allocation.
+
 USD volume uses on-chain token amounts and the last completed hourly USD close.
 Anchors use Hedera token IDs. HBAR, WHBAR, and native USDC have priority over
 other supported anchors. If both sides have prices from the same tier, their
