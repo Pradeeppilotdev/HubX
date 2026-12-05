@@ -887,4 +887,11 @@ byId('ask-copy').addEventListener('click', async () => {
   } catch { button.textContent = 'Select the text'; }
 });
 
+// Hovering the wordmark replays the HX merge + swoop (fresh clone restarts CSS animations)
+const wordmarkEl = document.querySelector('.wordmark');
+wordmarkEl?.addEventListener('mouseenter', () => {
+  const svg = wordmarkEl.querySelector('.brand-mark svg');
+  if (svg) svg.replaceWith(svg.cloneNode(true));
+});
+
 loadAllRoutes();
