@@ -945,10 +945,15 @@ def write_verdicts(c):
         verdicts.append({"id": "hedera-meme", "lane": "meme", "asset": "none",
                          "chain": "hedera", "label": "NO_DATA",
                          "reason": "No tracked token passes the doc's Normal Picker gate "
-                                   "(liquidity >= $5,000; 24h txs >= 100; usable primary pool "
-                                   "and price). Data plumbing is live; do not guess.",
+                                   "(not enough liquidity or daily trading, or no usable primary "
+                                   "pool and price). Data plumbing is live; do not guess.",
                          "readings": {k: "UNRESOLVED" for k in READINGS},
                          "action": None, "ts": iso})
+    # Gate numbers stay internal: readings carry them in "_detail", which goes to the log, not to verdicts.json.
+    for v in verdicts:
+        for rk, rv in (v.get("readings") or {}).items():
+            if isinstance(rv, dict) and "_detail" in rv:
+                log("detail %s %s: %s" % (v["asset"], rk, rv.pop("_detail")))
     path = os.path.join(OUT_DIR, "verdicts.json")
     tmp = path + ".tmp"
     with open(tmp, "w") as f:
