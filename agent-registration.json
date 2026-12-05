@@ -5,13 +5,14 @@
   "agentId": "319",
   "trader": "0.0.11740066",
   "evm": "0x0000000000000000000000000000000000b323a2",
-  "baseUrl": "https://github.com/Pradeeppilotdev/HubX",
+  "baseUrl": "https://3000-agqyg74ce2kalsrwylfztsupou.instabox.tech",
   "txs": [
     {
       "call": "setAgentURI",
-      "transactionId": "0.0.11740066@1796453883.403794919"
+      "transactionId": "0.0.11740066@1796455849.988502805"
     }
   ],
-  "at": "2026-12-05T06:58:10.040Z",
-  "registerTransaction": "0.0.11740066@1796453753.616905178"
+  "at": "2026-12-05T07:30:58.589Z",
+  "registerTransaction": "0.0.11740066@1796453753.616905178",
+  "previousUpdateTransaction": "0.0.11740066@1796453883.403794919"
 }

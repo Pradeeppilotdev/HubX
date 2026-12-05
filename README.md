@@ -11,6 +11,10 @@ then *acts* on the verdict it paid for under deterministic guardrails and
 writes every sale, purchase, and trade to a public HCS ledger, so the whole
 loop — earn, spend, decide, execute, reject — is auditable on HashScan.
 
+**Live testnet desk:** https://3000-agqyg74ce2kalsrwylfztsupou.instabox.tech
+(Instabox `pilot` machine; agent card at `/.well-known/agent.json`, MCP at
+`/mcp`, ERC-8004 agentId 319.)
+
 ## Run the market snapshot
 
 Requires Node.js 22 or newer. The market snapshot uses public read endpoints
