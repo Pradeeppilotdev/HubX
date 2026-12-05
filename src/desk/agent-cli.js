@@ -1,7 +1,7 @@
 import { parseArgs } from 'node:util';
 import { Client, PrivateKey } from '@hiero-ledger/sdk';
 import { createClientHederaSigner } from '@x402/hedera';
-import { executeTestnetSwap, readTreasuryHbar, runAgent } from './agent.js';
+import { buildInferencePrompt, executeTestnetSwap, parseLlmAction, readTreasuryHbar, runAgent } from './agent.js';
 import { aggregateBooks } from './books.js';
 import { buyVerdict } from './buy.js';
 import { buyX402Resource } from './generic-buy.js';
@@ -101,10 +101,7 @@ try {
               url: process.env.RHIZO_URL ?? 'https://api.rhizo.reza.dev/v1/chat/completions',
               body: {
                 model,
-                messages: [
-                  { role: 'system', content: 'You are a concise risk analyst for an autonomous Hedera liquidity trader. Answer in at most 2 sentences.' },
-                  { role: 'user', content: `Pool ${asset} (${poolId}) verdict ${verdict}. Engine reason: ${reason}. Explain why an agent would ${verdict === 'AVOID' ? 'refuse' : 'supply'} and the main risk.` },
-                ],
+                messages: buildInferencePrompt({ poolId, verdict, reason, asset, budgetHbar: requestedHbar }),
                 max_tokens: 120,
               },
               network: 'hedera:testnet',
@@ -120,6 +117,7 @@ try {
             return {
               model,
               text: bought.resource?.choices?.[0]?.message?.content ?? '',
+              ...parseLlmAction(bought.resource?.choices?.[0]?.message?.content ?? ''),
               amountAtomic: bought.amountAtomic,
               asset: bought.asset,
               settlement: bought.settlement,

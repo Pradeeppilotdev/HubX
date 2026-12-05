@@ -197,10 +197,16 @@ a settled response is replayed without a second charge
 (`HubX-Idempotent-Replay: true`), so a buyer retrying after a lost response
 never pays twice. Our own buyer CLI sends a fresh key per purchase
 (override with `HUBX_IDEMPOTENCY_KEY`). With `--inference` the trader also
-buys a fulfilled model rationale from Rhizo (`nvidia/nemotron-3.5-bolt`,
-0.003 USDC testnet) over the generic x402 rail (`src/desk/generic-buy.js`)
-and books it as `cost_out` — the deterministic guardrails still decide;
-the model only explains.
+buys a model proposal from Rhizo (`nvidia/nemotron-3.5-bolt`, 0.003 USDC
+testnet) over the generic x402 rail (`src/desk/generic-buy.js`) and books it
+as `cost_out`. The model may propose a bounded action/amount within the
+client budget; deterministic guardrails remain authoritative — a model
+"refuse" or smaller amount only tightens the decision, never overrides a
+guard. The verdict scores a **mainnet** route; execution is a **testnet**
+swap on a separate demonstration pool (WHBAR/USDC `0.0.9283328`), labeled
+as such in every output. `npm run desk:demo` runs the full client flow
+("put X HBAR to work, conservative" → pick → buy → propose → execute →
+guardrail block) and resolves `hubxdesk.eth` first when ENS is configured.
 
 | Guardrail | Rule |
 | --- | --- |
@@ -301,8 +307,8 @@ testnet buyer account with `npm run desk:buy`.
 | Price | 0.01 Hedera testnet USDC per successful request. |
 | Market data | Public SaucerSwap and Hedera reads. |
 | Ledger cost | The operator paid 708,289 tinybar (0.00708289 test HBAR) to submit the verified HCS receipt. |
-| Paid provider input | Pending. |
-| Independent customer revenue | Pending external counterparty purchase. All recorded purchases so far used builder-controlled test accounts; a cross-buy with another Agentic Markets team is being arranged for the submission demo. |
+| Paid provider input | Rhizo inference: 0.003 USDC (testnet) per rationale, settled `0.0.7162784@1796456777.356099952`, booked as `cost_out/inference_purchase` on HCS. |
+| Independent customer revenue | Verified on-chain from independent accounts: Shopper agent `0.0.11727234` paid 0.01 USDC (settlement `0.0.9185802@1796469668.407689432`; retry-safe board pass, entry #40) and Spread agent `0.0.11695211` paid 0.01 USDC for a verdict (`0.0.9185802@1796463562.481328767`; reciprocal signal purchase booked as a swap, not outside revenue). Builder-account purchases are excluded from headline revenue. |
 
 Track provider costs and receipts in their respective currencies. Report net
 USDC after settled provider costs, and report HBAR network fees and hosting

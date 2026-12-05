@@ -231,9 +231,13 @@ test('paid verdict returns the scored pool and logs its settlement, while missin
   assert.equal(result.verdict.verdict, 'TOP_PICK');
   assert.deepEqual(result.verdict.route, route);
   assert.equal(settled, 1);
-  assert.equal(ledgerEvents.length, 1);
+  assert.equal(ledgerEvents.length, 2);
   assert.equal(ledgerEvents[0].details.verdictId, route.id);
   assert.equal(ledgerEvents[0].details.paymentTransaction, tx);
+  assert.equal(ledgerEvents[1].type, 'fee_in');
+  assert.equal(ledgerEvents[1].details.kind, 'verdict_sale');
+  assert.equal(ledgerEvents[1].details.amountAtomic, BRIEF_PRICE_ATOMIC);
+  assert.equal(ledgerEvents[1].details.paymentTransaction, tx);
   assert.equal(result.hashScanPayment, 'https://hashscan.io/testnet/transaction/0.0.502-1796400000-000000001');
   assert.equal(result.ledger.hashScanMessageTransaction, messageTransaction);
   assert.equal(result.ledger.message, message);

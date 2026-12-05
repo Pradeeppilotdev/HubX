@@ -102,6 +102,25 @@ export function createDeskApp({ paymentServer, payTo, logLedger, topicId, verdic
         paymentTransaction: transaction,
       };
       const record = await logLedger({ type: 'call', details });
+      // Seller-side revenue booking: every settled call is fee_in income for
+      // the desk account, whoever the buyer is (external agents included).
+      // The buyer's own trader flow books the matching cost_out. A failed
+      // fee_in write never fails the (already settled) customer response.
+      try {
+        await logLedger({
+          type: 'fee_in',
+          details: {
+            actor: 'hubx-desk',
+            kind: state.path === MARKET_PATH ? 'market_brief_sale' : 'verdict_sale',
+            amountAtomic: context.result.amount ?? context.requirements.amount,
+            asset: context.requirements.asset,
+            paymentTransaction: transaction,
+            ...(context.result.payer ? { payer: context.result.payer } : {}),
+          },
+        });
+      } catch (feeError) {
+        console.error(JSON.stringify({ feeInStatus: 'unconfirmed', paymentTransaction: transaction, error: feeError.message }));
+      }
       state.response.set('HubX-Ledger-Transaction', record.hashScanMessageTransaction);
       state.response.set('HubX-Ledger-Topic', record.hashScanTopic);
       state.response.set('HubX-Ledger-Sequence', record.sequence);

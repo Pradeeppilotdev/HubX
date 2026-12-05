@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { describe, test } from 'node:test';
 import { aggregateBooks } from '../src/desk/books.js';
-import { decide, encodeExactInputSingle, idToEvm, priceUsdPerHbarFromSqrt, runAgent } from '../src/desk/agent.js';
+import { decide, encodeExactInputSingle, idToEvm, parseLlmAction, priceUsdPerHbarFromSqrt, runAgent } from '../src/desk/agent.js';
 
 const NOW = Date.parse('2026-12-05T12:00:00.000Z');
 const FRESH = new Date(NOW - 3600_000).toISOString();
@@ -36,6 +36,16 @@ describe('decide guardrails', () => {
     const stale = new Date(NOW - 8 * 24 * 3600_000).toISOString();
     assert.equal(decide({ verdictLabel: 'SUPPLY', verdictAsOf: stale, nowMs: NOW, treasuryHbar: 10, requestedHbar: 1 }).reason, 'stale_verdict');
     assert.equal(decide({ verdictLabel: 'SUPPLY', verdictAsOf: FRESH, nowMs: NOW, treasuryHbar: 0, requestedHbar: 1 }).reason, 'empty_treasury');
+  });
+});
+
+describe('parseLlmAction', () => {
+  test('extracts a bounded proposal from model text', () => {
+    const parsed = parseLlmAction('Here is my take: {"action":"supply","amountHbar":0.25,"reason":"fees beat IL"} done');
+    assert.equal(parsed.llmAction, 'supply');
+    assert.equal(parsed.llmAmountHbar, 0.25);
+    assert.equal(parseLlmAction('no json here').llmAction, null);
+    assert.equal(parseLlmAction('{"action":"yolo","amountHbar":-1}').llmAction, null);
   });
 });
 
@@ -93,7 +103,7 @@ describe('runAgent loop', () => {
     settlement: { transaction: '0.0.9185802-1796447868-940891246', amount: '10000' },
   };
 
-  test('live loop buys, books fee_in/cost_out, executes, and logs the trade', async () => {
+  test('live loop buys, books cost_out (desk books fee_in), executes, and logs the trade', async () => {
     const logged = [];
     const result = await runAgent({
       poolId: '0.0.3951117',
@@ -106,8 +116,8 @@ describe('runAgent loop', () => {
     });
     assert.equal(result.verdict, 'TOP_PICK');
     assert.equal(result.decision.action, 'trade');
-    assert.deepEqual(logged.map((e) => e.type), ['fee_in', 'cost_out', 'trade']);
-    assert.equal(logged[2].details.status, 'EXECUTED');
+    assert.deepEqual(logged.map((e) => e.type), ['cost_out', 'trade']);
+    assert.equal(logged[1].details.status, 'EXECUTED');
   });
 
   test('paid inference is booked as cost_out and never blocks the trade decision', async () => {
@@ -120,6 +130,8 @@ describe('runAgent loop', () => {
       buyInference: async () => ({
         model: 'nvidia/nemotron-3.5-bolt',
         text: 'Fees beat IL at this range.',
+        llmAction: 'supply',
+        llmAmountHbar: 0.5,
         amountAtomic: '3000',
         asset: '0.0.429274',
         settlement: { transaction: '0.0.7162784@1796400000.000000001', amount: '3000' },
@@ -130,8 +142,35 @@ describe('runAgent loop', () => {
     });
     assert.equal(result.inference.text, 'Fees beat IL at this range.');
     assert.equal(result.decision.action, 'trade');
-    assert.deepEqual(logged.map((e) => e.type), ['fee_in', 'cost_out', 'cost_out', 'trade']);
-    assert.equal(logged[2].details.kind, 'inference_purchase');
+    assert.deepEqual(logged.map((e) => e.type), ['cost_out', 'cost_out', 'trade']);
+    assert.equal(logged[1].details.kind, 'inference_purchase');
+  });
+
+  test('LLM refuse tightens a SUPPLY decision; LLM amount clamps size', async () => {
+    const logged = [];
+    let executed = false;
+    const base = {
+      poolId: '0.0.3951117',
+      requestedHbar: 0.5,
+      nowMs: NOW,
+      buyVerdictFn: async () => purchase,
+      getTreasuryHbar: async () => 5,
+      executeSwap: async () => { executed = true; return { amountOutUsdcRaw: '1', priceUsdPerHbar: 1, transactionId: '0.0.501-1-2' }; },
+      logLedger: async (event) => { logged.push(event); return { sequence: String(logged.length) }; },
+    };
+    const refused = await runAgent({
+      ...base,
+      buyInference: async () => ({ model: 'm', text: '{}', llmAction: 'refuse', llmAmountHbar: null, amountAtomic: '3000', asset: '0.0.429274', settlement: { transaction: '0.0.7162784@1.1', amount: '3000' } }),
+    });
+    assert.equal(refused.decision.reason, 'llm_refused');
+    assert.equal(executed, false);
+
+    const clamped = await runAgent({
+      ...base,
+      buyInference: async () => ({ model: 'm', text: '{}', llmAction: 'supply', llmAmountHbar: 0.2, amountAtomic: '3000', asset: '0.0.429274', settlement: { transaction: '0.0.7162784@1.1', amount: '3000' } }),
+    });
+    assert.equal(clamped.decision.action, 'trade');
+    assert.equal(clamped.decision.amountHbar, 0.2);
   });
 
   test('AVOID verdict buys data but the guardrail refuses execution', async () => {
@@ -151,6 +190,6 @@ describe('runAgent loop', () => {
     });
     assert.equal(executed, false);
     assert.equal(result.decision.reason, 'verdict_avoid');
-    assert.equal(logged[2].details.status, 'REJECTED');
+    assert.equal(logged[1].details.status, 'REJECTED');
   });
 });

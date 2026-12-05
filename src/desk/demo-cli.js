@@ -1,12 +1,13 @@
 import { parseArgs } from 'node:util';
 import { Client, PrivateKey } from '@hiero-ledger/sdk';
 import { createClientHederaSigner } from '@x402/hedera';
-import { executeTestnetSwap, readTreasuryHbar, runAgent } from './agent.js';
+import { buildInferencePrompt, executeTestnetSwap, parseLlmAction, readTreasuryHbar, runAgent } from './agent.js';
 import { aggregateBooks } from './books.js';
 import { buyVerdict } from './buy.js';
 import { buyX402Resource } from './generic-buy.js';
 import { HEDERA_ENTITY_ID } from './brief.js';
 import { createLedgerLogger } from './ledger.js';
+import { readEnsProfile } from './ens.js';
 import { PAYMENT_NETWORK } from './offer.js';
 import { readPoolSummaries } from './verdict.js';
 
@@ -45,6 +46,7 @@ try {
     options: {
       budget: { type: 'string', default: '1' },
       risk: { type: 'string', default: 'conservative' },
+      'no-ens': { type: 'boolean', default: false },
       help: { type: 'boolean', short: 'h' },
     },
   });
@@ -62,6 +64,10 @@ try {
     if (!HEDERA_ENTITY_ID.test(buyerId)) throw new Error('Set HEDERA_BUYER_ID to the trader testnet account');
     if (!HEDERA_ENTITY_ID.test(process.env.HEDERA_OPERATOR_ID)) throw new Error('Set HEDERA_OPERATOR_ID');
     if (!HEDERA_ENTITY_ID.test(process.env.HEDERA_HCS_TOPIC_ID)) throw new Error('Set HEDERA_HCS_TOPIC_ID');
+
+    const ensName = process.env.HUBX_ENS_NAME ?? 'hubxdesk.eth';
+    const ensProfile = values['no-ens'] ? null
+      : await readEnsProfile(ensName).catch((error) => ({ name: ensName, error: error.message }));
 
     const summaries = await readPoolSummaries();
     const candidates = summaries
@@ -99,10 +105,7 @@ try {
         url: process.env.RHIZO_URL ?? 'https://api.rhizo.reza.dev/v1/chat/completions',
         body: {
           model,
-          messages: [
-            { role: 'system', content: 'You are a concise risk analyst for an autonomous Hedera liquidity trader. Answer in at most 2 sentences.' },
-            { role: 'user', content: `Client rules: budget ${budget} HBAR, risk ${values.risk}, max loss ${rules.maxLossPct}%. Pool ${asset} (${poolId}) verdict ${verdict}. Engine reason: ${reason}. Recommend supply or refuse and name the main risk.` },
-          ],
+          messages: buildInferencePrompt({ poolId, verdict, reason, asset, budgetHbar: budget, maxLossPct: rules.maxLossPct }),
           max_tokens: 120,
         },
         network: 'hedera:testnet',
@@ -118,6 +121,7 @@ try {
       return {
         model,
         text: bought.resource?.choices?.[0]?.message?.content ?? '',
+        ...parseLlmAction(bought.resource?.choices?.[0]?.message?.content ?? ''),
         amountAtomic: bought.amountAtomic,
         asset: bought.asset,
         settlement: bought.settlement,
@@ -134,6 +138,7 @@ try {
         books = { error: error.message };
       }
       console.log(JSON.stringify({
+        ensProfile,
         client: { request: `put ${budget} HBAR to work, ${values.risk}`, rules },
         picked: {
           poolId: pick.poolId, pair: pick.pair, verdict: pick.verdict, apr30Pct: pick.apr30,

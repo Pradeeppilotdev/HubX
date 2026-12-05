@@ -22,7 +22,8 @@
     "@x402/core": "2.33.0",
     "@x402/express": "2.33.0",
     "@x402/hedera": "2.33.0",
-    "express": "^5.1.0"
+    "express": "^5.1.0",
+    "viem": "2.58.10"
   },
   "overrides": {
     "ethers@6.16.0": {

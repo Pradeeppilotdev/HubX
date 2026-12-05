@@ -150,6 +150,38 @@ export async function readTreasuryHbar({ mirrorBase = 'https://testnet.mirrornod
 }
 
 /**
+ * Prompt for the paid inference rationale. The model may *propose* a bounded
+ * action (supply/refuse + amount within the client budget); deterministic
+ * guardrails in decide() remain the final authority — the model can only
+ * make the agent more conservative, never override a guardrail.
+ */
+export function buildInferencePrompt({ poolId, asset, verdict, reason, budgetHbar, maxLossPct = null }) {
+  const rules = maxLossPct ? ` Client rules: budget ${budgetHbar} HBAR, max loss ${maxLossPct}%.` : '';
+  return [
+    { role: 'system', content: 'You are a concise risk analyst for an autonomous Hedera liquidity trader. Respond with ONLY a JSON object: {"action":"supply"|"refuse","amountHbar":<number>,"reason":"<at most 20 words>"}. amountHbar must be between 0 and the client budget. Choosing refuse is always safe.' },
+    { role: 'user', content: `Pool ${asset} (${poolId}) verdict ${verdict}. Engine reason: ${reason}.${rules} Budget: ${budgetHbar} HBAR. Recommend supply (with amount) or refuse.` },
+  ];
+}
+
+/** Parse the model's bounded proposal; anything malformed → nulls (no-op). */
+export function parseLlmAction(text) {
+  try {
+    const start = String(text).indexOf('{');
+    const end = String(text).lastIndexOf('}');
+    if (start < 0 || end <= start) return { llmAction: null, llmAmountHbar: null, llmReason: null };
+    const parsed = JSON.parse(String(text).slice(start, end + 1));
+    const amount = Number(parsed.amountHbar);
+    return {
+      llmAction: parsed.action === 'supply' || parsed.action === 'refuse' ? parsed.action : null,
+      llmAmountHbar: Number.isFinite(amount) && amount > 0 ? amount : null,
+      llmReason: typeof parsed.reason === 'string' ? parsed.reason.slice(0, 120) : null,
+    };
+  } catch {
+    return { llmAction: null, llmAmountHbar: null, llmReason: null };
+  }
+}
+
+/**
  * Full agent loop: pay for a verdict (x402), decide under guardrails, act.
  * Dependencies are injected so tests can drive every branch offline.
  */
@@ -171,18 +203,17 @@ export async function runAgent({
   const amountAtomic = purchase.settlement?.amount ?? BRIEF_PRICE_ATOMIC;
   const events = [];
 
-  events.push(await logLedger({
-    type: 'fee_in',
-    details: { actor: 'hubx-desk', kind: 'verdict_sale', poolId, amountAtomic, asset: PAYMENT_ASSET, paymentTransaction: purchase.settlement.transaction },
-  }));
+  // The desk books the matching fee_in on settlement (seller side); the
+  // trader books its cost_out here — one purchase, one income, one expense.
   events.push(await logLedger({
     type: 'cost_out',
     details: { actor: 'hubx-trader', kind: 'verdict_purchase', poolId, amountAtomic, asset: PAYMENT_ASSET, paymentTransaction: purchase.settlement.transaction },
   }));
 
   // Optional paid inference (e.g. Rhizo over x402): the trader buys a model
-  // rationale for its books. The trade decision stays deterministic — the
-  // model explains, guardrails decide. Failure never blocks execution.
+  // proposal (bounded action + amount). Guardrails stay authoritative: a
+  // model "refuse" or smaller amount can only tighten the decision, never
+  // override a label/oracle/size/freshness guard. Failure never blocks.
   let inference = null;
   let inferenceError = null;
   if (buyInference) {
@@ -191,6 +222,9 @@ export async function runAgent({
       inference = {
         model: bought.model,
         text: String(bought.text ?? '').slice(0, 280),
+        llmAction: bought.llmAction ?? null,
+        llmAmountHbar: bought.llmAmountHbar ?? null,
+        llmReason: bought.llmReason ?? null,
         amountAtomic: bought.amountAtomic,
         asset: bought.asset,
         transaction: bought.settlement?.transaction ?? null,
@@ -198,7 +232,7 @@ export async function runAgent({
       if (inference.transaction) {
         events.push(await logLedger({
           type: 'cost_out',
-          details: { actor: 'hubx-trader', kind: 'inference_purchase', provider: 'rhizo', model: bought.model, amountAtomic: bought.amountAtomic, asset: bought.asset, paymentTransaction: inference.transaction },
+          details: { actor: 'hubx-trader', kind: 'inference_purchase', provider: 'rhizo', model: bought.model, amountAtomic: bought.amountAtomic, asset: bought.asset, ...(inference.llmAction ? { llmAction: inference.llmAction } : {}), paymentTransaction: inference.transaction },
         }));
       }
     } catch (error) {
@@ -206,11 +240,17 @@ export async function runAgent({
     }
   }
 
+  const effectiveRequestedHbar = inference?.llmAmountHbar
+    ? Math.min(requestedHbar, inference.llmAmountHbar)
+    : requestedHbar;
   const treasuryHbar = await getTreasuryHbar();
-  const decision = decide({
-    verdictLabel: route.label, verdictAsOf: route.ts, nowMs, treasuryHbar, requestedHbar,
+  let decision = decide({
+    verdictLabel: route.label, verdictAsOf: route.ts, nowMs, treasuryHbar, requestedHbar: effectiveRequestedHbar,
     oracleStatus: resource.oracleCheck?.status ?? null,
   });
+  if (decision.action === 'trade' && inference?.llmAction === 'refuse') {
+    decision = { ...decision, action: 'reject', reason: 'llm_refused' };
+  }
 
   let swap = null;
   let swapError = null;
@@ -239,6 +279,11 @@ export async function runAgent({
     mode: 'live', poolId, verdict: resource.verdict, routeId: route.id,
     settlementTransaction: purchase.settlement.transaction,
     treasuryHbar, decision, swap, swapError, inference, inferenceError,
+    // The verdict scores a mainnet route; execution is a testnet swap on a
+    // separate demonstration pool — labeled as such everywhere it surfaces.
+    verdictMarket: 'mainnet (scored route)',
+    executionPoolId: swap ? TESTNET_V2.poolId : null,
+    executionVenue: swap ? 'saucerswap-v2-testnet' : 'none',
     ledgerSequences: events.map((event) => event.sequence),
   };
 }
