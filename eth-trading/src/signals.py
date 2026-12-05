@@ -149,8 +149,10 @@ def pool_move(conn, ep, now):
     new = conn.execute("""SELECT liq_usd FROM price_obs WHERE epoch_id=? AND liq_usd IS NOT NULL
                           ORDER BY obs_ts LIMIT 1""", (ep["epoch_id"],)).fetchone()
     move = f"{_pool_label(prev['protocol'], prev['pool'])} -> {_pool_label(ep['protocol'], ep['pool'])}"
-    if not old or not new:
-        return f"main pool moved ({move}); depth of old vs new pool UNRESOLVED", None
+    if not new:
+        return f"main pool moved ({move}); depth of the new pool UNRESOLVED", None
+    if not old:                       # old pool never measured: can't show deeper OR shallower -> note, not UNTRUSTED
+        return None, f"pool moved, old depth unknown ({move}, new pool liquidity ${new[0]:,.0f})"
     if new[0] <= old[0]:
         return f"main pool moved to a shallower pool ({move}, liquidity ${old[0]:,.0f} -> ${new[0]:,.0f})", None
     return None, f"Main pool moved to a deeper pool ({move}, liquidity ${old[0]:,.0f} -> ${new[0]:,.0f})"
@@ -177,11 +179,18 @@ def trust_check(conn, ep, sec, L, now):
     bad, note = pool_move(conn, ep, now)
     if bad:
         return bad, None
-    if sec is None or sec["status"] == "UNRESOLVED":
-        return "security UNRESOLVED (" + ((sec or {}).get("fail_reasons") or "no GoPlus record") + ")", note
-    if sec["status"] == "FAIL":
+    if sec is not None and sec["status"] == "FAIL":     # only an actual failing result is UNTRUSTED
         return "security FAIL: " + sec["fail_reasons"], note
     return None, note
+
+
+def security_state(sec, kind):
+    """'pass' | 'fail' | 'pending' (no record yet, call failed, or the result is incomplete) | 'major (benchmark)'."""
+    if kind != "pot":
+        return "major (benchmark)"
+    if sec is None or sec["status"] == "UNRESOLVED":
+        return "pending"
+    return sec["status"].lower()
 
 
 def market_cap(conn, token):
@@ -296,6 +305,9 @@ def run(conn):
         label, reason = verdict(t, sym, ep["kind"], r, dv, wst, trust, now)
         if epoch_note:
             reason = f"{reason}; {epoch_note}"
+        sec_state = security_state(secs.get(t), ep["kind"])
+        if sec_state == "pending":
+            reason = f"{reason}; security check pending"
         Lt = latest_L.get(ep["epoch_id"])
         thin = None
         if Lt is not None and Lt < sizing.THIN_USD:
@@ -312,8 +324,10 @@ def run(conn):
         rd = dict(r)
         rd["wake"] = dict(rd.get("wake") or {}, state=wst, promoted_at=iso(wpromo) if wpromo else None)
         rd["derivatives"] = dv if dv else {"status": "NO_PERP"}
-        rd["trust"] = {"untrusted_reason": trust, "security": (secs.get(t) or {}).get("status", "UNRESOLVED")
-                       if ep["kind"] == "pot" else "major (benchmark)", "liquidity_usd": L,
+        rd["trust"] = {"untrusted_reason": trust, "security": sec_state,
+                       "security_detail": ((secs.get(t) or {}).get("fail_reasons") or None) if ep["kind"] == "pot" else None,
+                       "security_source": (secs.get(t) or {}).get("source") if ep["kind"] == "pot" else None,
+                       "liquidity_usd": L,
                        "pool_authority": "uni_v4 PoolManager (PoolId verified from key)" if ep["protocol"] == "v4"
                        else f"{ep['protocol']} approved factory",
                        "custom_hook": ep.get("hooks") if v4.is_hooked(ep.get("hooks")) else None,

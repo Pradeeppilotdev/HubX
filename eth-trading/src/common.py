@@ -198,9 +198,21 @@ def graph(protocol, query, variables=None):
     raise SourceError(f"graph {protocol} errors: {msg}")
 
 
+RL_COOLDOWN = 300           # an endpoint that is still rate-limited after its retries is skipped this long
+_rl_until = {}
+
+
 def _rpc1(name, method, params, retries=3):
-    res = post_json("rpc:" + name, ENDPOINTS[name][0], {"jsonrpc": "2.0", "id": 1, "method": method, "params": params},
-                    retries=retries)
+    if time.time() < _rl_until.get(name, 0):
+        raise SourceError(f"{name} cooling down after rate limit")
+    try:
+        res = post_json("rpc:" + name, ENDPOINTS[name][0], {"jsonrpc": "2.0", "id": 1, "method": method, "params": params},
+                        retries=retries)
+    except SourceError as e:
+        if "429" in str(e) or "rate limit" in str(e):
+            _rl_until[name] = time.time() + RL_COOLDOWN
+            logging.getLogger("rpc").warning("%s rate-limited; skipping it for %ds", name, RL_COOLDOWN)
+        raise
     if "error" in res:
         raise SourceError(json.dumps(res["error"])[:300])
     return res["result"]

@@ -53,7 +53,7 @@ if run:
       "the current GMGN set, and that are its first credible liquid WETH/stable market, can enter the Fresh lane.")
     sec = dict(q("SELECT status, count(*) FROM security_cache GROUP BY 1"))
     w(f"- **GoPlus security** (12h cache): PASS {sec.get('PASS', 0)}, FAIL {sec.get('FAIL', 0)}, UNRESOLVED {sec.get('UNRESOLVED', 0)}. "
-      "An UNRESOLVED token can sit in the pot, but its verdict is UNTRUSTED until GoPlus answers.")
+      "An UNRESOLVED token keeps its normal verdict with security 'pending' and 'security check pending' in the reason; only a FAIL makes it UNTRUSTED. Missing honeypot / sell-tax fields come from honeypot.is.")
     n_idx = one("SELECT count(*) FROM v4_pools")
     n_hook = one("SELECT count(*) FROM v4_pools WHERE hooks != '0x' || substr('0000000000000000000000000000000000000000', 1, 40)")
     v4_pot = q("""SELECT v.hooks FROM pot p JOIN pool_epochs e USING(epoch_id) JOIN v4_pools v ON v.pool_id = e.pool
