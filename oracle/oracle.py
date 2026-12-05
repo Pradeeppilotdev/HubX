@@ -32,6 +32,9 @@ CHAINLINK = {
 COINGECKO = {'HBAR': 'hedera-hashgraph', 'USDC': 'usd-coin', 'USDT0': 'usdt0'}
 STABLES = {'USDC', 'USDT0'}
 MAX_AGE = 300
+SUPRA_HEARTBEAT = 3600  # Supra's published Hedera push frequency
+HEARTBEAT_MARGIN = 1.10
+CHAINLINK_DIRECTORY = 'https://reference-data-directory.vercel.app/feeds-hedera-mainnet.json'
 USER_AGENT = 'HubXOracle/1.0 (read-only)'
 
 
@@ -59,11 +62,18 @@ def short_error(exc):
     return str(exc).splitlines()[0][:180]
 
 
-def price_record(px=None, timestamp=None, now=None, status=None, detail=None, **extra):
+def heartbeat_limit(seconds):
+    return seconds * 11 // 10
+
+
+def price_record(px=None, timestamp=None, now=None, status=None, detail=None,
+                 stale_limit_seconds=MAX_AGE, **extra):
     age = max(0, now - timestamp) if timestamp is not None else None
     if status is None:
-        status = 'LIVE' if px is not None and age is not None and age <= MAX_AGE else 'STALE'
+        status = ('LIVE' if px is not None and age is not None
+                  and age <= stale_limit_seconds else 'STALE')
     return {'px': px, 'age_seconds': round(age, 1) if age is not None else None,
+            'stale_limit_seconds': stale_limit_seconds,
             'status': status, 'detail': detail, **extra}
 
 
@@ -100,11 +110,15 @@ def read_supra(now):
             if len(w) < 4 or w[2] == 0 or w[3] == 0 or w[1] > 30:
                 raise ValueError('feed returned no usable price')
             ts = w[2] / 1000 if w[2] > 10 ** 11 else w[2]
-            raw[symbol] = price_record(w[3] / 10 ** w[1], ts, now, index=index,
+            raw[symbol] = price_record(w[3] / 10 ** w[1], ts, now,
+                                       stale_limit_seconds=heartbeat_limit(SUPRA_HEARTBEAT),
+                                       heartbeat_seconds=SUPRA_HEARTBEAT, index=index,
                                        quote='HBAR' if symbol in SUPRA_HBAR_QUOTED else 'USD')
         except Exception as exc:
             raw[symbol] = price_record(now=now, status='UNAVAILABLE',
-                                       detail=short_error(exc), index=index)
+                                       detail=short_error(exc), index=index,
+                                       stale_limit_seconds=heartbeat_limit(SUPRA_HEARTBEAT),
+                                       heartbeat_seconds=SUPRA_HEARTBEAT)
     for symbol in SUPRA_HBAR_QUOTED:
         feed, hbar = raw[symbol], raw['HBAR']
         if feed['status'] == 'LIVE' and hbar['status'] == 'LIVE':
@@ -123,8 +137,19 @@ def read_supra(now):
 
 def read_chainlink(now):
     result = {}
+    try:
+        directory = get_json(CHAINLINK_DIRECTORY)
+        heartbeats = {item['proxyAddress'].lower(): int(item['heartbeat']) for item in directory
+                      if item.get('proxyAddress') and item.get('heartbeat')}
+    except Exception as exc:
+        return {symbol: price_record(now=now, status='UNAVAILABLE', address=address,
+                                     detail='Chainlink heartbeat directory unavailable: ' + short_error(exc))
+                for symbol, address in CHAINLINK.items()}
     for symbol, address in CHAINLINK.items():
         try:
+            heartbeat = heartbeats.get(address.lower())
+            if not heartbeat:
+                raise ValueError('feed heartbeat missing from Chainlink directory')
             decimal = words(call(address, '0x313ce567'))[0]
             round_data = words(call(address, '0xfeaf968c'))
             answer = round_data[1]
@@ -134,10 +159,15 @@ def read_chainlink(now):
                 raise ValueError('invalid round data')
             result[symbol] = price_record(answer / 10 ** decimal, round_data[3], now,
                                           address=address,
+                                          stale_limit_seconds=heartbeat_limit(heartbeat),
+                                          heartbeat_seconds=heartbeat,
                                           quote='HBAR' if symbol == 'HBARX' else 'USD')
         except Exception as exc:
             result[symbol] = price_record(now=now, status='UNAVAILABLE',
-                                          detail=short_error(exc), address=address)
+                                          detail=short_error(exc), address=address,
+                                          stale_limit_seconds=(heartbeat_limit(heartbeat)
+                                                               if heartbeat else None),
+                                          heartbeat_seconds=heartbeat)
     feed, hbar = result['HBARX'], result['HBAR']
     if feed['status'] == 'LIVE' and hbar['status'] == 'LIVE':
         feed['px'] *= hbar['px']
@@ -272,7 +302,8 @@ def check(root):
     return {'generated_at': dt.datetime.now(dt.timezone.utc).isoformat(),
             'thresholds_pct': {'normal_warn': 1.0, 'normal_block': 3.0,
                                'stable_warn': 0.3, 'stable_block': 0.5},
-            'max_oracle_age_seconds': MAX_AGE,
+            'continuous_source_max_age_seconds': MAX_AGE,
+            'heartbeat_margin': HEARTBEAT_MARGIN,
             'coverage': {symbol: {source: feeds[source].get(symbol, {'status': 'NOT_LISTED'})
                                  for source in feeds} for symbol in sorted(symbols)},
             'pool_errors': pool_errors, 'tokens': rows}
