@@ -4,7 +4,7 @@ Tradeable labels (HOT, HOT_STRETCHED, COOLING, WAIT) get a live Uniswap Trading 
 stance without a quote; NO_DATA gets no action (null) and a reason. Verdicts, gates and thresholds are not changed here:
 the trigger and pullback texts only restate the existing verdict rules with the current readings."""
 import math
-import readings, uniswap_api
+import readings, trackrecord, uniswap_api
 from common import WETH
 from uniswap_api import QuoteError
 
@@ -89,7 +89,9 @@ def build(conn, ep, label, reason, r, trust, price_usd, now):
                 "venue": _venue(ep), "main_pool": main_pool, "price_usd": price_usd, "quote": None}, "ok"
     a = {"venue": _venue(ep), "main_pool": main_pool, "price_usd": price_usd}
     if label == "HOT":
-        a.update(stance="entry_candidate", note="momentum confirmed with no sign of exhaustion; keep size within the max buy")
+        a.update(stance="entry_candidate",
+                 note="short-term momentum: plan to exit within ~1h, don't hold; keep size within the max buy",
+                 track_record=trackrecord.summary(conn, "HOT"))
     elif label == "COOLING":
         a.update(stance="no_adds", note="buying is fading while the trend holds: no new adds; holders tighten stops")
     elif label == "WAIT":

@@ -10,7 +10,8 @@ Dust trades (under MIN_TRADE_USD) are ignored. Trade prices are fee-adjusted to 
 A window is left unscored (with a reason) when the main pool changed during it, a swap gap is open on it, or there is
 neither a trade nor a mid observation to end it on. Nothing is guessed.
 
-Stances: HOT / HOT_STRETCHED = "buy" (right if the return is positive); COOLED / UNTRUSTED = "don't buy" (right if the
+Stances follow the action: HOT = "buy" (right if the return is positive); HOT_STRETCHED ("don't chase") / COOLED /
+UNTRUSTED = "don't buy" (right if the
 price fell). Other labels are scored for returns only.
 Baselines, same window: the average return of all other pot tokens (same scoring), and doing nothing (return 0).
 Edges are stance-signed: buy = return - baseline; don't buy = baseline - return (what staying out saved).
@@ -22,7 +23,7 @@ from common import ROOT, kv_get, kv_set, now_iso
 log = logging.getLogger("trackrecord")
 OUT = os.path.join(ROOT, "out")
 HORIZONS = (("1h", 3600), ("6h", 21600), ("24h", 86400))
-BUY, DONT = ("HOT", "HOT_STRETCHED"), ("COOLED", "UNTRUSTED")
+BUY, DONT = ("HOT",), ("HOT_STRETCHED", "COOLED", "UNTRUSTED")
 LABELS = ("HOT", "HOT_STRETCHED", "COOLING", "COOLED", "UNTRUSTED", "WAIT", "NO_DATA")
 END_SLACK = 900          # a mid observation within 15 min after the window end can close a window with no trades
 REF_SLACK = 900          # baseline tokens: mid observation within 15 min before the call
@@ -140,6 +141,8 @@ def _baseline(d, token, t0, secs, now, cache):
 def score(conn, now=None):
     now = now or int(time.time())
     conn.execute(DDL)
+    for lab in LABELS:                         # stances follow the current action mapping, also on finished rows
+        conn.execute("UPDATE track_record SET stance=? WHERE label=?", (stance(lab), lab))
     have = {r[0] for r in conn.execute("SELECT id FROM track_record WHERE final=1")}
     rows = [h for h in conn.execute("SELECT id, token, symbol, label, prev_label, call_ts, price_at_call FROM verdict_history")
             if h[0] not in have]
@@ -225,19 +228,31 @@ def write(conn, now=None):
                "return": "last trade price in the window vs the reference (the pool's mid at the window end if no trade)",
                "max_gain": "best trade price in the window vs the reference",
                "max_drawdown": "worst trade price in the window vs the reference",
-               "stances": "HOT and HOT_STRETCHED are 'buy' (right if the price rose); COOLED and UNTRUSTED are "
-                          "'don't buy' (right if the price fell); other labels show returns only",
+               "stances": "HOT is 'buy' (right if the price rose); HOT_STRETCHED (don't chase), COOLED and UNTRUSTED "
+                          "are 'don't buy' (right if the price fell); other labels show returns only",
                "baselines": "the same-window average return of all other pot tokens, and doing nothing (return 0)",
                "edges": "stance-signed: for 'buy' return minus baseline, for 'don't buy' baseline minus return",
                "unscored": "windows still open, or where the main pool changed, a swap gap is open, or nothing ends the "
                            "window; never guessed"},
            "by_label": by_label}
+    kv_set(conn, "trackrecord_stats", {"generated_at": obj["generated_at"], "by_label": by_label}, "trackrecord")
     os.makedirs(OUT, exist_ok=True)
     path = os.path.join(OUT, "track_record.json")
     with open(path + ".tmp", "w") as f:
         json.dump(obj, f, indent=1)
     os.replace(path + ".tmp", path)
     return obj
+
+
+def summary(conn, label, horizons=("1h", "6h")):
+    """Short track-record figures for one label (for the action), from the last run. None until a run exists."""
+    st = kv_get(conn, "trackrecord_stats")
+    d = (st or {}).get("by_label", {}).get(label)
+    if not d:
+        return None
+    keys = ("scored", "hit_rate_pct", "mean_return_pct", "median_return_pct", "edge_vs_pot_average_mean_pct")
+    return {"as_of": st["generated_at"], "stance": d["stance"],
+            **{hz: {k: d[hz].get(k) for k in keys} for hz in horizons}}
 
 
 def run(conn, now=None, force=False):

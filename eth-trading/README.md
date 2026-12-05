@@ -136,7 +136,8 @@ The VPS folder isn't a git clone. To commit, copy it into a clone without `.env`
 - **Scoring:** 1h, 6h and 24h windows from the stored swaps on that main pool. Trades under $10 are ignored as dust, and trade prices are fee-adjusted towards the mid.
   - Return = last trade in the window (the pool's mid at the window end if there was no trade).
   - Max gain / max drawdown = best / worst trade in the window, each against the reference.
-- **Stances:** HOT and HOT_STRETCHED are "buy" (a hit if the price rose); COOLED and UNTRUSTED are "don't buy" (a hit if it fell). Other labels get return stats only.
+- **Stances follow the action:** HOT is "buy" (a hit if the price rose). HOT_STRETCHED ("don't chase"), COOLED and UNTRUSTED are "don't buy" (a hit if it fell). Other labels get return stats only.
+- **In the HOT action:** the note says "short-term momentum: plan to exit within ~1h, don't hold", and `action.track_record` carries HOT's latest 1h/6h figures (scored, hit rate, mean/median return, edge vs the pot average).
 - **Baselines:** the same-window average of all other pot tokens, and doing nothing. Edges are stance-signed.
 - **Unscored windows** are kept with a reason and never guessed: still open, main pool changed, open swap gap, or nothing to end the window on.
 - **Schedule:** runs every 10 min from signals and rescores only unfinished episodes. `python3 src/trackrecord.py` forces a run (about 10 s on a full day).
