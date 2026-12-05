@@ -15,6 +15,8 @@
     "desk:agent": "node --env-file-if-exists=.env src/desk/agent-cli.js",
     "desk:register-agent": "node --env-file-if-exists=.env src/desk/register-agent.js",
     "desk:demo": "node --env-file-if-exists=.env src/desk/demo-cli.js",
+    "desk:verify-revenue": "node --env-file-if-exists=.env src/desk/verify-revenue.js",
+    "desk:kashf-statement": "node --env-file-if-exists=.env src/desk/kashf-statement.js",
     "test": "node --test"
   },
   "dependencies": {
