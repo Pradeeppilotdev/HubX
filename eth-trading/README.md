@@ -66,6 +66,12 @@ The VPS folder isn't a git clone. To commit, copy it into a clone without `.env`
 
 6. **Signals.**
    - **Readings** follow `Petty_Larceny_Formulas.md`; interpretation notes are in `REPORT.md`. Hyperliquid derivatives rules apply where a perp exists.
+   - **Pools read vs main pool.** The main pool (deepest verified) alone drives liquidity, thin-pool sizing, trust, the action, the 2-minute price observations (Wake / Current Heat) and the Liquidity Deep Check (its own 30-minute flow against its own depth). The trade-based readings (Continuation, Short-Term Fade, Extension, Exhaustion, Pace/Ignition, Buy Juice) read one USD trade stream merged from the main pool plus the token's other active pools (`src/readpools.py`, table `read_pools`).
+     - **Which extra pools:** approved v2/v3/PancakeSwap/v4 pools of the token with a swap in the last 24h and at least 5% of the token's 24h volume.
+     - **Discovery and RPC cost:** candidates come from `venue_pools`, which the pot run already fills from the factory lookups and the v4 `Initialize` index, so discovery costs no extra RPC calls. Extra pools are tracked for Swap only (no Mint/Burn) and refreshed every cycle from the hourly stats.
+     - **Fail closed:** a v4 pool with a custom hook or an unverified PoolId is never read. An extra pool is read only once its 2h backfill has caught up and it has no open gap; until then it shows as "not read yet".
+     - **Merge rule:** the stream is the union of each pool's canonical trades (one per transaction per pool), so an arbitrage between two read pools counts as a buy on one and a sell on the other. Netting the whole transaction would delete those trades (DOGE fell from 31 trades to 9).
+     - **Output:** `readings.main_pool` (pool, venue, quote, liquidity) and `readings.pools_read` (each pool's role, venue, 24h volume share and read status). `_meta` has `trades_120m` (merged), `trades_120m_main` and `pools_read`.
    - **Trust = security (GoPlus) + pool authority + pool stability.** A verdict is UNTRUSTED for:
      - a security FAIL (pending security does not make a verdict UNTRUSTED);
      - a v4 custom hook;
@@ -81,7 +87,7 @@ The VPS folder isn't a git clone. To commit, copy it into a clone without `.env`
      - The size comes from read-only on-chain quotes of the pool itself: UniswapV2Router02 `getAmountsOut`, Uniswap QuoterV2, PancakeSwap QuoterV2, Uniswap V4Quoter.
      - The quotes cover a $5–$20k ladder. Impact is measured against a $1 quote, so the pool fee cancels out, including v4 dynamic fees. The size is interpolated at 2% and re-quoted every 10 minutes.
      - Quotes run the real pool code, so tick crossings and hook logic are included.
-   - **NO_DATA** means 5 or more of the 9 readings are UNRESOLVED. On 2026-12-05 it had three causes, none a bug:
+   - **NO_DATA** means 5 or more of the 9 readings are UNRESOLVED. Reading all active pools resolved 17 tokens at the same instant (98 → 81 NO_DATA with main-pool-only vs merged readings), including RLB, RAIL, LIT, INJ and WLD. Before the merge, on 2026-12-05, NO_DATA had three causes, none a bug:
      - the main pool has fewer than 12 of 40 three-minute bins with trades in 120m;
      - most trading happens on a shallower approved pool (the authoritative pool is the deepest, by design);
      - the epoch is under 40 minutes old and resolves on its own.
@@ -105,7 +111,7 @@ The VPS folder isn't a git clone. To commit, copy it into a clone without `.env`
 | Source | Limit we pace to | Measured use | Daily projection |
 |---|---|---|---|
 | Graph | 1 req/s; 3,300/day budget | 31 per pot run, plus about 30 per 6-hourly yearperf run | about 870/day (26%) |
-| Public RPC (publicnode/Tenderly/BlockPI/drpc) | 2 / 2 / 1 / 1 req/s; multicall batches alternate publicnode and Tenderly | 30–50 per 2-minute cycle (16–23 s); about 230 per pot run | about 20–25k/day, about 0.3 req/s average |
+| Public RPC (publicnode/Tenderly/BlockPI/drpc) | 2 / 2 / 1 / 1 req/s; multicall batches alternate publicnode and Tenderly | 35–50 per 2-minute cycle (23–25 s), with 151 main and 76 extra read pools (39 on average before the extra pools); about 230–280 per pot run | about 25–30k/day, about 0.35 req/s average |
 | GMGN | 1.2 s pacing, honours rate-limit reset | 12 per run | 288/day |
 | GoPlus | 1 batch of 10 per 25 s | 11 batches when about 60 tokens enter at once; otherwise 1–3 (12h cache) | about 30–60/day |
 | Hyperliquid | 0.5 req/s | 1 per 5 minutes, plus an hourly funding and candle backfill for each perp-listed token | about 2k/day |
@@ -116,6 +122,7 @@ Each job logs its requests by source to `logs/collector.log`, and daily totals a
 - The first v4 index is 22–30 calls over about 4 minutes.
 - The first tick-map fetch takes about 6 minutes for about 600 pools.
 - A batch of new epochs makes the next tracking cycle about 250 s and about 500 RPC calls.
+- Turning on the extra read pools (76 pools, each with a 2h backfill) took one 313 s cycle and 627 calls.
 
 **RPC cooldown:** an endpoint still returning HTTP 429 after its retries is skipped for 5 minutes. On 2026-12-05 Tenderly stayed rate-limited and stretched one pot run to 892 s; the cooldown sends those calls to the next endpoint straight away.
 

@@ -1,228 +1,232 @@
 # eth-trading — pot discovery + signals (Uniswap v2/v3/v4, PancakeSwap v3)
 
-Generated 2026-12-05 10:56 UTC from `data/eth.db` (335.6 MB) and `out/`. Ethereum mainnet, read-only, no wallets. Verdicts refresh every 2 minutes in `out/verdicts.json`.
+Generated 2026-12-05 13:52 UTC from `data/eth.db` (402.8 MB) and `out/`. Ethereum mainnet, read-only, no wallets. Verdicts refresh every 2 minutes in `out/verdicts.json`.
 
 ## Pot
 
-- **Size: 144 active** (+0 held as untrusted for diagnosis). The target is 150, the soft minimum 100 and the hard maximum 200.
-- **Sources.** GMGN `/v1/market/rank` run 17 at 2026-12-05 10:26 UTC made 12/12 ranking calls (5m/1h/6h/24h × volume/swaps/price change, top 100 each, filter `not_honeypot`), giving **225 unique tokens** with full provenance in `gmgn_obs`. GMGN only nominates tokens. Each pool is proven on-chain through the approved factories (Uniswap v2, Uniswap v3 at 100/500/3000/10000, PancakeSwap v3 at 100/500/2500/10000) against WETH, USDC, USDT and DAI, with `factory()` and `token0()` checked on the pool itself. Uniswap v4 pools come from the singleton PoolManager's `Initialize` events (native ETH also counts as a quote): the PoolId must hash from its own key (currency0, currency1, fee, tickSpacing, hooks) and the canonical StateView must return live state for it.
-- **Authoritative pools by venue:** pcs_v3 2, v2 43, v3 57, v4 42.
-- **Lanes:** normal 144. Fresh-pool factory events seen: 44 (scanned from PairCreated/PoolCreated). Only pools whose token is also in the current GMGN set, and that are its first credible liquid WETH/stable market, can enter the Fresh lane.
-- **GoPlus security** (12h cache): PASS 158, FAIL 7, UNRESOLVED 10. An UNRESOLVED token keeps its normal verdict with security 'pending' and 'security check pending' in the reason; only a FAIL makes it UNTRUSTED. Missing honeypot / sell-tax fields come from honeypot.is.
-- **Uniswap v4:** 157,119 indexed pools with an approved quote side (38,328 with a hook). In the pot, 42 tokens use a v4 authoritative pool, 3 of them with a custom hook. A hooked pool is chosen only when the token has no usable hook-free pool, and its verdict is UNTRUSTED ("custom hook"): hook code is unknown, so it fails closed.
-- **Majors (benchmarks, outside the count):** ETH=WETH (v3 vs USDC), BTC=WBTC (v3 vs WETH), GOLD=PAXG (v2 vs WETH), GOLD=XAUt (v3 vs USDT). Pegged/wrapped copies grouped under their underlying this run: cbBTC→BTC, weETH→ETH, cirBTC→BTC, tBTC→BTC, rETH→ETH.
+- **Size: 147 active** (+0 held as untrusted for diagnosis). The target is 150, the soft minimum 100 and the hard maximum 200.
+- **Sources.** GMGN `/v1/market/rank` run 20 at 2026-12-05 13:27 UTC made 12/12 ranking calls (5m/1h/6h/24h × volume/swaps/price change, top 100 each, filter `not_honeypot`), giving **295 unique tokens** with full provenance in `gmgn_obs`. GMGN only nominates tokens. Each pool is proven on-chain through the approved factories (Uniswap v2, Uniswap v3 at 100/500/3000/10000, PancakeSwap v3 at 100/500/2500/10000) against WETH, USDC, USDT and DAI, with `factory()` and `token0()` checked on the pool itself. Uniswap v4 pools come from the singleton PoolManager's `Initialize` events (native ETH also counts as a quote): the PoolId must hash from its own key (currency0, currency1, fee, tickSpacing, hooks) and the canonical StateView must return live state for it.
+- **Authoritative pools by venue:** pcs_v3 1, v2 48, v3 57, v4 41.
+- **Lanes:** normal 147. Fresh-pool factory events seen: 91 (scanned from PairCreated/PoolCreated). Only pools whose token is also in the current GMGN set, and that are its first credible liquid WETH/stable market, can enter the Fresh lane.
+- **GoPlus security** (12h cache): PASS 166, FAIL 9, UNRESOLVED 10. An UNRESOLVED token keeps its normal verdict with security 'pending' and 'security check pending' in the reason; only a FAIL makes it UNTRUSTED. Missing honeypot / sell-tax fields come from honeypot.is.
+- **Uniswap v4:** 157,167 indexed pools with an approved quote side (38,330 with a hook). In the pot, 41 tokens use a v4 authoritative pool, 3 of them with a custom hook. A hooked pool is chosen only when the token has no usable hook-free pool, and its verdict is UNTRUSTED ("custom hook"): hook code is unknown, so it fails closed.
+- **Majors (benchmarks, outside the count):** ETH=WETH (v3 vs USDC), BTC=WBTC (v3 vs WETH), GOLD=PAXG (v2 vs WETH), GOLD=XAUt (v3 vs USDT). Pegged/wrapped copies grouped under their underlying this run: cbBTC→BTC, cirBTC→BTC, weETH→ETH, rETH→ETH, tBTC→BTC.
 
-### Picker (run 17)
+### Picker (run 20)
 
-144 of 220 candidates pass and 76 fail. normal fail 76, normal pass 144.
+151 of 307 candidates pass and 156 fail. fresh fail 1, normal fail 155, normal pass 151.
 
 | Fail reason | Tokens |
 |---|---|
-| txns24<100 | 64 |
-| liq<5k | 12 |
-| no approved authoritative pool | 6 |
+| txns24<100 | 138 |
+| liq<5k | 20 |
+| no approved authoritative pool | 11 |
 | security FAIL | 5 |
+| liq<3k | 1 |
+| txns24<50 | 1 |
 
 Gates (original Petty Larceny Picker): Normal requires authoritative liquidity ≥ $5k, ≥ 100 transactions in 24h, a usable price and a valid approved authoritative pool. Fresh requires pool age > 20 min, ≥ 50 transactions and liquidity ≥ $3k. No volume floor in either lane. GoPlus security and factory pool-authority checks apply to both. Liquidity is the authoritative pool's on-chain reserves. Transactions are 24h Swap events summed over the token's measured approved pools (Uniswap counted exactly up to 200 per pool via the subgraph, PancakeSwap via eth_getLogs).
 
-Rotation events so far: entered 205, removed 61, untrusted 1. Rules: entrants must beat the weakest removable incumbent by ×1.25 + 0.25 in GMGN score, minimum residence is 2.5h, and removal is immediate for honeypot/sell failure, an invalid pool, an unusable price or a liquidity collapse (< 25% of entry). Normal removal happens after 3 runs absent from GMGN, 6h without meaningful swaps or 2 liquidity failures.
+Rotation events so far: displaced 1, entered 220, removed 72, untrusted 1. Rules: entrants must beat the weakest removable incumbent by ×1.25 + 0.25 in GMGN score, minimum residence is 2.5h, and removal is immediate for honeypot/sell failure, an invalid pool, an unusable price or a liquidity collapse (< 25% of entry). Normal removal happens after 3 runs absent from GMGN, 6h without meaningful swaps or 2 liquidity failures.
 
-## Current verdicts (2026-12-05T10:56:40Z)
+## Current verdicts (2026-12-05T13:51:15Z)
 
-Labels: **WAIT** 70, **NO_DATA** 67, **COOLED** 4, **HOT** 3, **UNTRUSTED** 3, **HOT_STRETCHED** 1.
+Labels: **NO_DATA** 81, **WAIT** 59, **UNTRUSTED** 5, **HOT** 4, **COOLED** 2.
 
 | Token | Kind | Label | Reason | H (wake) | Cont. | Exh. | Ext. | Fade | Pace | BJ | LD | Perp 1h | Funding |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|---|
-| MEME | pot | HOT | Wake promoted (H 0.33), no Exhaustion | 0.33 | 0.60 | 0.04 | 0.02 | — | 0.00 | — | 0.11 | FLAT | CROWDED_SHORT |
-| LEAN | pot | HOT | Wake promoted (H 0.00), no Exhaustion; thin pool: pool is $8.3k; keep buys under ~$83 to stay under 2% impact | 0.00 | — | 0.07 | 0.06 | — | 0.00 | — | 0.46 | NO_PERP | — |
-| USUAL | pot | HOT | Continuation positive (0.64), no Exhaustion | 0.01 | 0.64 | 0.00 | 0.00 | — | 0.00 | — | 0.21 | FLAT | NEUTRAL |
-| PQE | pot | HOT_STRETCHED | Extension positive (0.18 >= 0.15, stretch 36%); thin pool: pool is $7.3k; keep buys under ~$68 to stay under 2% impact | 0.37 | 0.17 | 0.24 | 0.18 | — | 0.00 | — | 0.28 | NO_PERP | — |
-| ONDO | pot | COOLED | perp LONG_LIQUIDATION over 1h with price -1.9% | 0.00 | 0.00 | 0.00 | 0.00 | — | 0.00 | — | 0.07 | LONG_LIQUIDATION | NEUTRAL |
-| HYPER | pot | COOLED | perp LONG_LIQUIDATION over 1h with price -1.7% | 0.00 | 0.00 | 0.00 | 0.00 | — | 0.00 | 0.00 | 0.28 | LONG_LIQUIDATION | NEUTRAL |
-| Neiro | pot | COOLED | perp LONG_LIQUIDATION over 1h with price -2.5% | 0.00 | — | 0.00 | 0.00 | — | 0.00 | — | 0.61 | LONG_LIQUIDATION | NEUTRAL |
-| Casper | pot | COOLED | Exhaustion positive (0.88 >= 0.40); thin pool: pool is $11k; keep buys under ~$110 to stay under 2% impact | 0.00 | 0.00 | 0.88 | 0.05 | — | 0.00 | 0.00 | 0.25 | NO_PERP | — |
-| WETH | major | WAIT | no Wake, no Continuation: nothing to act on | 0.00 | 0.18 | 0.00 | 0.00 | — | 0.00 | — | — | FLAT | NEUTRAL |
-| WBTC | major | WAIT | no Wake, no Continuation: nothing to act on | 0.00 | 0.00 | 0.00 | 0.00 | — | 0.17 | — | — | FLAT | NEUTRAL |
-| PAXG | major | WAIT | no Wake, no Continuation: nothing to act on | 0.00 | 0.00 | 0.00 | 0.00 | — | 0.12 | — | 0.13 | FLAT | NEUTRAL |
-| XAUt | major | WAIT | no Wake, no Continuation: nothing to act on | 0.00 | — | 0.00 | 0.00 | — | 0.00 | — | 0.10 | NO_PERP | — |
-| UNI | pot | WAIT | no Wake, no Continuation: nothing to act on | 0.00 | 0.00 | 0.00 | 0.00 | — | 0.00 | — | 0.12 | FLAT | NEUTRAL |
-| AAVE | pot | WAIT | no Wake, no Continuation: nothing to act on | 0.00 | 0.00 | 0.00 | 0.00 | — | 0.08 | — | 0.11 | FLAT | NEUTRAL |
-| PEPE | pot | WAIT | no Wake, no Continuation: nothing to act on; pool moved, old depth unknown (v3 0x1195…7b58 -> v2 0xa43f…ec9f, new pool liquidity $20,871,371) | 0.00 | 0.00 | 0.00 | 0.00 | — | 0.02 | — | 0.30 | FLAT | CROWDED_SHORT |
-| LINK | pot | WAIT | no Wake, no Continuation: nothing to act on | 0.00 | 0.00 | 0.00 | 0.00 | — | 0.00 | — | 0.08 | FLAT | NEUTRAL |
-| QNT | pot | WAIT | no Wake, no Continuation: nothing to act on; Main pool moved to a deeper pool (v3 0x24ee…b9df -> v4 0xd574…991a, liquidity $420,701 -> $775,170) | 0.00 | 0.00 | 0.00 | 0.00 | — | 0.04 | — | 0.04 | NO_PERP | — |
-| SKY | pot | WAIT | no Wake, no Continuation: nothing to act on; Main pool moved to a deeper pool (v3 0x7645…0628 -> v4 0x949c…43a3, liquidity $861,057 -> $1,076,926) | 0.00 | — | 0.00 | 0.00 | — | 0.00 | — | 0.14 | FLAT | NEUTRAL |
-| ENA | pot | WAIT | no Wake, no Continuation: nothing to act on | 0.00 | 0.00 | 0.00 | 0.00 | — | 0.03 | — | 0.08 | FLAT | NEUTRAL |
-| NEAR | pot | WAIT | no Wake, no Continuation: nothing to act on | 0.00 | 0.00 | 0.00 | 0.00 | — | 0.00 | 0.00 | 0.17 | FLAT | CROWDED_SHORT |
-| STRK | pot | WAIT | no Wake, no Continuation: nothing to act on; thin pool: pool is $53.1k; keep buys under ~$1.1k to stay under 2% impact | 0.00 | — | 0.00 | 0.00 | — | 0.00 | — | 0.05 | FLAT | NEUTRAL |
-| SPX | pot | WAIT | no Wake, no Continuation: nothing to act on | 0.00 | 0.00 | 0.00 | 0.00 | — | 0.04 | — | 0.30 | FLAT | CROWDED_SHORT |
-| BEAM | pot | WAIT | no Wake, no Continuation: nothing to act on | 0.00 | — | 0.00 | 0.00 | — | 0.00 | — | 0.36 | NO_PERP | — |
-| NPC | pot | WAIT | no Wake, no Continuation: nothing to act on | 0.00 | 0.00 | 0.00 | 0.00 | — | 0.37 | — | 0.27 | NO_PERP | — |
-| SNOWMOON | pot | WAIT | no Wake, no Continuation: nothing to act on | 0.00 | 0.00 | 0.00 | 0.00 | — | 0.00 | — | 0.32 | NO_PERP | — |
-| ETHFI | pot | WAIT | no Wake, no Continuation: nothing to act on | 0.00 | — | 0.00 | 0.00 | — | 0.00 | — | 0.08 | FLAT | NEUTRAL |
-| ADI | pot | WAIT | no Wake, no Continuation: nothing to act on; security check pending | 0.00 | — | 0.00 | 0.00 | — | 0.00 | — | 0.13 | NO_PERP | — |
-| ZAMA | pot | WAIT | no Wake, no Continuation: nothing to act on | 0.00 | 0.00 | 0.00 | 0.00 | — | 0.12 | — | 0.06 | NO_PERP | — |
-| TRAC | pot | WAIT | no Wake, no Continuation: nothing to act on | 0.00 | 0.00 | 0.00 | 0.00 | — | 0.23 | — | 0.09 | NO_PERP | — |
-| SPCXon | pot | WAIT | no Wake, no Continuation: nothing to act on | 0.00 | 0.00 | 0.00 | 0.00 | — | 0.05 | 0.00 | 0.32 | NO_PERP | — |
-| RNDR | pot | WAIT | no Wake, no Continuation: nothing to act on | 0.00 | — | 0.00 | 0.00 | — | 0.00 | — | 0.12 | NO_PERP | — |
-| ICP | pot | WAIT | no Wake, no Continuation: nothing to act on | 0.00 | 0.00 | 0.00 | 0.00 | — | 0.00 | — | 0.34 | FLAT | CROWDED_SHORT |
-| COMP | pot | WAIT | no Wake, no Continuation: nothing to act on; Main pool moved to a deeper pool (v3 0x4786…4c0f -> v3 0xea4b…2ab6, liquidity $454,787 -> $686,794) | 0.07 | — | 0.00 | 0.00 | — | 0.00 | 0.00 | 0.30 | SHORT_COVERING | NEUTRAL |
-| DOGE | pot | WAIT | no Wake, no Continuation: nothing to act on | 0.00 | 0.00 | 0.00 | 0.00 | — | 0.15 | 0.00 | 0.46 | FLAT | NEUTRAL |
-| PENDLE | pot | WAIT | no Wake, no Continuation: nothing to act on | 0.00 | 0.00 | 0.00 | 0.00 | — | 0.01 | — | 0.09 | FLAT | NEUTRAL |
-| REKT | pot | WAIT | no Wake, no Continuation: nothing to act on | 0.00 | — | 0.00 | 0.00 | — | 0.00 | — | 0.33 | NO_PERP | — |
-| OHM | pot | WAIT | no Wake, no Continuation: nothing to act on | 0.00 | 0.00 | 0.00 | 0.00 | — | 0.03 | 0.00 | 0.21 | NO_PERP | — |
-| Mog | pot | WAIT | no Wake, no Continuation: nothing to act on | 0.00 | 0.00 | 0.00 | 0.00 | — | 0.00 | — | 0.48 | NO_PERP | — |
-| SUPER | pot | WAIT | no Wake, no Continuation: nothing to act on | 0.00 | 0.00 | 0.00 | 0.00 | — | 0.00 | — | 0.27 | FLAT | CROWDED_SHORT |
-| HEZ | pot | WAIT | no Wake, no Continuation: nothing to act on | 0.00 | — | — | — | — | 0.00 | 0.00 | 0.53 | NO_PERP | — |
-| TEL | pot | WAIT | no Wake, no Continuation: nothing to act on; thin pool: pool is $75.5k; keep buys under ~$2k to stay under 2% impact | 0.00 | — | 0.01 | 0.00 | — | 0.00 | 0.01 | 0.09 | NO_PERP | — |
-| KURO | pot | WAIT | no Wake, no Continuation: nothing to act on; thin pool: pool is $24.4k; keep buys under ~$240 to stay under 2% impact | 0.00 | — | 0.00 | 0.00 | — | 0.00 | — | 0.34 | NO_PERP | — |
-| SHIB | pot | WAIT | no Wake, no Continuation: nothing to act on | 0.00 | — | 0.00 | 0.00 | — | 0.00 | — | 0.07 | FLAT | CROWDED_SHORT |
-| HEX | pot | WAIT | no Wake, no Continuation: nothing to act on | 0.00 | — | 0.01 | 0.00 | — | 0.00 | — | 0.29 | NO_PERP | — |
-| ELON | pot | WAIT | no Wake, no Continuation: nothing to act on | 0.00 | — | 0.00 | 0.00 | — | 0.00 | — | 0.79 | NO_PERP | — |
-| AIOZ | pot | WAIT | no Wake, no Continuation: nothing to act on | 0.00 | — | — | — | — | 0.00 | 0.01 | 0.45 | NO_PERP | — |
-| Metis | pot | WAIT | no Wake, no Continuation: nothing to act on | 0.00 | — | 0.00 | 0.00 | — | 0.00 | — | 0.36 | NO_PERP | — |
-| XCN | pot | WAIT | no Wake, no Continuation: nothing to act on | 0.00 | 0.00 | 0.00 | 0.00 | — | 0.02 | 0.00 | 0.13 | NO_PERP | — |
-| BANANA | pot | WAIT | no Wake, no Continuation: nothing to act on | 0.00 | — | 0.00 | 0.00 | — | 0.00 | — | 0.59 | FLAT | NEUTRAL |
-| STORJ | pot | WAIT | no Wake, no Continuation: nothing to act on; thin pool: pool is $36.3k; keep buys under ~$340 to stay under 2% impact | 0.02 | 0.23 | 0.00 | 0.00 | — | 0.00 | — | 0.13 | NO_PERP | — |
-| EUL | pot | WAIT | no Wake, no Continuation: nothing to act on; Main pool moved to a deeper pool (v3 0xb003…9fb4 -> v4 0x8397…6baa, liquidity $11,799 -> $369,706) | 0.00 | 0.00 | 0.01 | 0.00 | — | 0.05 | — | 0.19 | NO_PERP | — |
-| POWR | pot | WAIT | no Wake, no Continuation: nothing to act on | 0.00 | 0.00 | 0.00 | 0.00 | — | 0.00 | — | 0.22 | NO_PERP | — |
-| APEX | pot | WAIT | no Wake, no Continuation: nothing to act on | 0.00 | 0.00 | 0.00 | 0.00 | — | 0.01 | 0.00 | 0.09 | FLAT | NEUTRAL |
-| NEXO | pot | WAIT | no Wake, no Continuation: nothing to act on | 0.00 | — | — | — | — | 0.00 | 0.00 | 0.20 | NO_PERP | — |
-| ATH | pot | WAIT | no Wake, no Continuation: nothing to act on | 0.00 | — | 0.00 | 0.00 | — | 0.00 | — | 0.15 | NO_PERP | — |
-| BGB | pot | WAIT | no Wake, no Continuation: nothing to act on | 0.00 | — | 0.00 | 0.00 | — | 0.00 | 0.00 | 0.06 | NO_PERP | — |
-| AURORA | pot | WAIT | no Wake, no Continuation: nothing to act on | 0.00 | 0.00 | 0.00 | 0.00 | — | 0.00 | — | 0.20 | NO_PERP | — |
-| MNT | pot | WAIT | no Wake, no Continuation: nothing to act on; thin pool: pool is $9.7k; keep buys under ~$190 to stay under 2% impact | 0.00 | 0.00 | 0.00 | 0.01 | — | 0.00 | — | 0.01 | FLAT | NEUTRAL |
-| EIGEN | pot | WAIT | no Wake, no Continuation: nothing to act on | 0.00 | 0.00 | 0.00 | 0.00 | — | 0.00 | — | 0.16 | FLAT | NEUTRAL |
-| RPL | pot | WAIT | no Wake, no Continuation: nothing to act on | 0.00 | — | 0.00 | 0.00 | — | 0.00 | — | 0.28 | NO_PERP | — |
-| CTM | pot | WAIT | no Wake, no Continuation: nothing to act on | 0.00 | 0.00 | 0.00 | 0.01 | — | 0.00 | 0.00 | 0.46 | NO_PERP | — |
-| H | pot | WAIT | no Wake, no Continuation: nothing to act on; security check pending | 0.05 | 0.00 | 0.00 | 0.00 | — | 0.00 | 0.00 | 0.16 | NO_PERP | — |
-| INX | pot | WAIT | no Wake, no Continuation: nothing to act on | 0.00 | — | 0.00 | 0.00 | — | 0.00 | — | 0.18 | NO_PERP | — |
-| ARB | pot | WAIT | no Wake, no Continuation: nothing to act on; thin pool: pool is $19.4k; keep buys under ~$400 to stay under 2% impact | 0.00 | — | 0.00 | 0.00 | — | 0.00 | 0.00 | 0.08 | FLAT | NEUTRAL |
-| FOLD | pot | WAIT | no Wake, no Continuation: nothing to act on | 0.00 | 0.00 | 0.00 | 0.00 | — | 0.01 | — | 0.23 | NO_PERP | — |
-| FUN | pot | WAIT | no Wake, no Continuation: nothing to act on | 0.00 | — | 0.00 | 0.00 | — | 0.00 | — | 0.28 | NO_PERP | — |
-| RAVE | pot | WAIT | no Wake, no Continuation: nothing to act on; thin pool: pool is $61.3k; keep buys under ~$740 to stay under 2% impact | 0.00 | — | 0.00 | 0.00 | — | 0.00 | — | 0.05 | NO_PERP | — |
-| ADS | pot | WAIT | no Wake, no Continuation: nothing to act on | 0.00 | 0.00 | 0.00 | 0.00 | — | 0.13 | 0.00 | 0.18 | NO_PERP | — |
-| CFG | pot | WAIT | no Wake, no Continuation: nothing to act on | 0.00 | — | 0.00 | 0.00 | — | 0.00 | — | 0.16 | NO_PERP | — |
-| NIL | pot | WAIT | no Wake, no Continuation: nothing to act on; security check pending | 0.00 | — | 0.00 | 0.00 | — | 0.00 | — | 0.19 | FLAT | NEUTRAL |
-| CON | pot | WAIT | no Wake, no Continuation: nothing to act on | 0.00 | 0.00 | 0.00 | 0.00 | — | 0.00 | 0.00 | 0.37 | NO_PERP | — |
-| SPK | pot | WAIT | no Wake, no Continuation: nothing to act on | 0.00 | — | 0.00 | 0.00 | — | 0.00 | — | 0.11 | NO_PERP | — |
-| LQDM | pot | WAIT | no Wake, no Continuation: nothing to act on | 0.00 | 0.00 | 0.00 | 0.00 | — | 0.08 | — | 0.25 | NO_PERP | — |
-| AEVO | pot | WAIT | no Wake, no Continuation: nothing to act on | 0.00 | 0.00 | 0.00 | 0.00 | — | 0.01 | — | 0.26 | NO_PERP | — |
-| SHX | pot | WAIT | no Wake, no Continuation: nothing to act on | 0.00 | — | 0.00 | 0.00 | — | 0.00 | — | 0.46 | NO_PERP | — |
-| DEXE | pot | WAIT | no Wake, no Continuation: nothing to act on | 0.03 | 0.00 | 0.00 | 0.00 | — | 0.00 | — | 0.12 | NO_PERP | — |
-| CHIP | pot | WAIT | no Wake, no Continuation: nothing to act on; thin pool: pool is $62.6k; keep buys under ~$590 to stay under 2% impact | 0.00 | 0.00 | 0.00 | 0.00 | — | 0.00 | — | 0.39 | UNRESOLVED | NEUTRAL |
-| COW | pot | WAIT | no Wake, no Continuation: nothing to act on | — | 0.00 | 0.00 | 0.00 | — | 0.01 | — | 0.12 | NO_PERP | — |
-| WPEARL | pot | NO_DATA | 5 of 9 readings UNRESOLVED (continuation, short_term_fade, extension...) | 0.00 | — | — | — | — | 0.00 | — | 0.61 | NO_PERP | — |
-| RLB | pot | NO_DATA | 5 of 9 readings UNRESOLVED (continuation, short_term_fade, extension...) | 0.00 | — | — | — | — | 0.00 | — | 0.33 | NO_PERP | — |
-| QANX | pot | NO_DATA | 5 of 9 readings UNRESOLVED (continuation, short_term_fade, extension...) | 0.12 | — | — | — | — | 0.00 | — | 0.19 | NO_PERP | — |
-| RAIL | pot | NO_DATA | 5 of 9 readings UNRESOLVED (continuation, short_term_fade, extension...) | 0.00 | — | — | — | — | 0.00 | — | 0.55 | NO_PERP | — |
-| wTAO | pot | NO_DATA | 5 of 9 readings UNRESOLVED (continuation, short_term_fade, extension...) | 0.00 | — | — | — | — | 0.00 | — | 0.26 | NO_PERP | — |
-| LIT | pot | NO_DATA | 5 of 9 readings UNRESOLVED (continuation, short_term_fade, extension...) | 0.00 | — | — | — | — | 0.00 | — | 0.07 | FLAT | NEUTRAL |
-| FET | pot | NO_DATA | 5 of 9 readings UNRESOLVED (continuation, short_term_fade, extension...); Main pool moved to a deeper pool (v3 0x7441…5377 -> v4 0x3d8a…9528, liquidity $65,985 -> $842,623) | 0.00 | — | — | — | — | 0.00 | — | 0.19 | FLAT | CROWDED_SHORT |
-| SHFL | pot | NO_DATA | 5 of 9 readings UNRESOLVED (continuation, short_term_fade, extension...) | 0.02 | — | — | — | — | 0.02 | — | 0.39 | NO_PERP | — |
-| NAORIS | pot | NO_DATA | 5 of 9 readings UNRESOLVED (continuation, short_term_fade, extension...) | 0.00 | — | — | — | — | 0.00 | — | 0.15 | NO_PERP | — |
-| puppies | pot | NO_DATA | 5 of 9 readings UNRESOLVED (continuation, short_term_fade, extension...) | 0.00 | — | — | — | — | 0.00 | — | 0.69 | NO_PERP | — |
-| FLOKI | pot | NO_DATA | 5 of 9 readings UNRESOLVED (continuation, short_term_fade, extension...) | 0.00 | — | — | — | — | 0.00 | — | 0.48 | FLAT | NEUTRAL |
-| SSV | pot | NO_DATA | 5 of 9 readings UNRESOLVED (continuation, short_term_fade, extension...) | 0.00 | — | — | — | — | 0.00 | — | 0.19 | NO_PERP | — |
-| CRV | pot | NO_DATA | 5 of 9 readings UNRESOLVED (continuation, short_term_fade, extension...); Main pool moved to a deeper pool (v3 0x919f…af79 -> v4 0x540a…6557, liquidity $99,198 -> $179,965) | 0.00 | — | — | — | — | 0.00 | — | 0.11 | FLAT | CROWDED_SHORT |
-| ASTEROID | pot | NO_DATA | 5 of 9 readings UNRESOLVED (continuation, short_term_fade, extension...) | 0.00 | — | — | — | — | 0.00 | — | 0.78 | NO_PERP | — |
-| ZRO | pot | NO_DATA | 5 of 9 readings UNRESOLVED (continuation, short_term_fade, extension...); thin pool: pool is $33.4k; keep buys under ~$600 to stay under 2% impact | 0.00 | — | — | — | — | 0.00 | — | 0.04 | FLAT | NEUTRAL |
-| MORPHO | pot | NO_DATA | 5 of 9 readings UNRESOLVED (continuation, short_term_fade, extension...); thin pool: pool is $67.3k; keep buys under ~$2.1k to stay under 2% impact | 0.00 | — | — | — | — | 0.00 | — | 0.05 | FLAT | NEUTRAL |
-| INJ | pot | NO_DATA | 5 of 9 readings UNRESOLVED (continuation, short_term_fade, extension...); Main pool moved to a deeper pool (v3 0x6c06…3aa8 -> v4 0xbe0c…cbb3, liquidity $41,651 -> $290,977) | 0.00 | — | — | — | — | 0.00 | — | 0.15 | NEW_SHORTS | CROWDED_SHORT |
-| Yee | pot | NO_DATA | 5 of 9 readings UNRESOLVED (continuation, short_term_fade, extension...) | 0.00 | — | — | — | — | 0.00 | — | 0.54 | NO_PERP | — |
-| M87 | pot | NO_DATA | 5 of 9 readings UNRESOLVED (continuation, short_term_fade, extension...) | 0.00 | — | — | — | — | 0.00 | — | 0.65 | NO_PERP | — |
-| AMP | pot | NO_DATA | 5 of 9 readings UNRESOLVED (continuation, short_term_fade, extension...); thin pool: pool is $35.3k; keep buys under ~$330 to stay under 2% impact | 0.00 | — | — | — | — | 0.00 | — | 0.08 | NO_PERP | — |
-| SUSHI | pot | NO_DATA | 5 of 9 readings UNRESOLVED (continuation, short_term_fade, extension...); thin pool: pool is $68.4k; keep buys under ~$660 to stay under 2% impact | 0.00 | — | — | — | — | 0.00 | — | 0.22 | NEW_SHORTS | NEUTRAL |
-| FORT | pot | NO_DATA | 5 of 9 readings UNRESOLVED (continuation, short_term_fade, extension...) | 0.00 | — | — | — | — | 0.00 | — | 0.16 | NO_PERP | — |
-| XYO | pot | NO_DATA | 5 of 9 readings UNRESOLVED (continuation, short_term_fade, extension...); Main pool moved to a deeper pool (v3 0xe331…c2da -> v4 0x3485…9906, liquidity $18,686 -> $148,008) | 0.00 | — | — | — | — | 0.01 | — | 0.12 | NO_PERP | — |
-| ANYONE | pot | NO_DATA | 5 of 9 readings UNRESOLVED (continuation, short_term_fade, extension...) | 0.00 | — | — | — | — | 0.00 | — | 0.52 | NO_PERP | — |
-| zc | pot | NO_DATA | 5 of 9 readings UNRESOLVED (continuation, short_term_fade, extension...); thin pool: pool is $57.3k; keep buys under ~$560 to stay under 2% impact | 0.00 | — | — | — | — | 0.00 | — | 0.55 | NO_PERP | — |
-| APU | pot | NO_DATA | 5 of 9 readings UNRESOLVED (continuation, short_term_fade, extension...) | 0.00 | — | — | — | — | 0.00 | — | 0.73 | NO_PERP | — |
-| GRT | pot | NO_DATA | 5 of 9 readings UNRESOLVED (continuation, short_term_fade, extension...); thin pool: pool is $91.7k; keep buys under ~$930 to stay under 2% impact | 0.00 | — | — | — | — | 0.00 | — | 0.15 | NO_PERP | — |
-| KCS | pot | NO_DATA | 5 of 9 readings UNRESOLVED (continuation, short_term_fade, extension...) | 0.00 | — | — | — | — | 0.00 | — | 0.24 | NO_PERP | — |
-| PNDC | pot | NO_DATA | 5 of 9 readings UNRESOLVED (continuation, short_term_fade, extension...); thin pool: pool is $28.8k; keep buys under ~$120 to stay under 2% impact | 0.13 | — | — | — | — | 0.00 | — | 0.24 | NO_PERP | — |
-| POPO | pot | NO_DATA | 5 of 9 readings UNRESOLVED (continuation, short_term_fade, extension...); thin pool: pool is $16.8k; keep buys under ~$160 to stay under 2% impact | 0.00 | — | — | — | — | 0.00 | — | 0.85 | NO_PERP | — |
-| MANYU | pot | NO_DATA | 5 of 9 readings UNRESOLVED (continuation, short_term_fade, extension...) | 0.00 | — | — | — | — | 0.00 | — | 0.52 | NO_PERP | — |
-| KISHU | pot | NO_DATA | 5 of 9 readings UNRESOLVED (continuation, short_term_fade, extension...) | 0.00 | — | — | — | — | 0.00 | — | 0.71 | NO_PERP | — |
-| TRX | pot | NO_DATA | 5 of 9 readings UNRESOLVED (continuation, short_term_fade, extension...) | 0.00 | — | — | — | — | 0.03 | — | 0.21 | FLAT | NEUTRAL |
-| RIO | pot | NO_DATA | 5 of 9 readings UNRESOLVED (continuation, short_term_fade, extension...); thin pool: pool is $52.1k; keep buys under ~$780 to stay under 2% impact | 0.00 | — | — | — | — | 0.00 | — | 0.18 | NO_PERP | — |
-| NYM | pot | NO_DATA | 5 of 9 readings UNRESOLVED (continuation, short_term_fade, extension...); thin pool: pool is $86k; keep buys under ~$2.7k to stay under 2% impact | 0.00 | — | — | — | — | 0.00 | — | 0.32 | NO_PERP | — |
-| Cake | pot | NO_DATA | 5 of 9 readings UNRESOLVED (continuation, short_term_fade, extension...) | 0.00 | — | — | — | — | 0.00 | — | 0.26 | FLAT | NEUTRAL |
-| NVDAon | pot | NO_DATA | 5 of 9 readings UNRESOLVED (continuation, short_term_fade, extension...) | 0.00 | — | — | — | — | 0.00 | — | 0.14 | NO_PERP | — |
-| TAC | pot | NO_DATA | 5 of 9 readings UNRESOLVED (continuation, short_term_fade, extension...); thin pool: pool is $39.5k; keep buys under ~$1.1k to stay under 2% impact | 0.00 | — | — | — | — | 0.00 | — | 0.30 | NO_PERP | — |
-| KITE | pot | NO_DATA | 5 of 9 readings UNRESOLVED (continuation, short_term_fade, extension...) | 0.00 | — | — | — | — | 0.00 | — | 0.11 | NO_PERP | — |
-| ZIK | pot | NO_DATA | 5 of 9 readings UNRESOLVED (continuation, short_term_fade, extension...) | 0.00 | — | — | — | — | 0.00 | — | 0.31 | NO_PERP | — |
-| ATOS | pot | NO_DATA | 5 of 9 readings UNRESOLVED (continuation, short_term_fade, extension...); thin pool: pool is $14.8k; keep buys under ~$1.3k to stay under 2% impact | 0.00 | — | — | — | — | 0.00 | — | 0.02 | NO_PERP | — |
-| WLD | pot | NO_DATA | 5 of 9 readings UNRESOLVED (continuation, short_term_fade, extension...) | 0.00 | — | — | — | — | 0.00 | — | 0.06 | FLAT | NEUTRAL |
-| STOCKER | pot | NO_DATA | 5 of 9 readings UNRESOLVED (continuation, short_term_fade, extension...); thin pool: pool is $17k; keep buys under ~$160 to stay under 2% impact | 0.00 | — | — | — | — | 0.00 | — | 0.52 | NO_PERP | — |
-| W | pot | NO_DATA | 5 of 9 readings UNRESOLVED (continuation, short_term_fade, extension...); thin pool: pool is $61k; keep buys under ~$1.6k to stay under 2% impact | 0.00 | — | — | — | — | 0.00 | — | 0.33 | FLAT | CROWDED_SHORT |
-| WLFI | pot | NO_DATA | 5 of 9 readings UNRESOLVED (continuation, short_term_fade, extension...) | 0.00 | — | — | — | — | 0.00 | — | 0.16 | FLAT | NEUTRAL |
-| STRCx | pot | NO_DATA | 5 of 9 readings UNRESOLVED (continuation, short_term_fade, extension...); thin pool: pool is $58.2k; keep buys under ~$890 to stay under 2% impact | 0.03 | — | — | — | — | 0.00 | — | 0.06 | NO_PERP | — |
-| DRV | pot | NO_DATA | 5 of 9 readings UNRESOLVED (continuation, short_term_fade, extension...); security check pending | 0.00 | — | — | — | — | 0.00 | — | 0.21 | NO_PERP | — |
-| TRIA | pot | NO_DATA | 5 of 9 readings UNRESOLVED (continuation, short_term_fade, extension...) | 0.00 | — | — | — | — | 0.00 | — | 0.21 | NO_PERP | — |
-| SYRUP | pot | NO_DATA | 5 of 9 readings UNRESOLVED (continuation, short_term_fade, extension...) | 0.00 | — | — | — | — | 0.00 | — | 0.19 | FLAT | NEUTRAL |
-| ANON | pot | NO_DATA | 5 of 9 readings UNRESOLVED (continuation, short_term_fade, extension...) | 0.00 | — | — | — | — | 0.00 | — | 0.90 | NO_PERP | — |
-| FLUID | pot | NO_DATA | 5 of 9 readings UNRESOLVED (continuation, short_term_fade, extension...) | 0.00 | — | — | — | — | 0.00 | — | 0.44 | NO_PERP | — |
-| IMD | pot | NO_DATA | 5 of 9 readings UNRESOLVED (continuation, short_term_fade, extension...) | 0.00 | — | — | — | — | 0.00 | — | 0.61 | NO_PERP | — |
-| RARE | pot | NO_DATA | 5 of 9 readings UNRESOLVED (continuation, short_term_fade, extension...); thin pool: pool is $57.9k; keep buys under ~$580 to stay under 2% impact | 0.00 | — | — | — | — | 0.00 | — | 0.26 | NO_PERP | — |
-| VSN | pot | NO_DATA | 5 of 9 readings UNRESOLVED (continuation, short_term_fade, extension...); security check pending | 0.00 | — | — | — | — | 0.00 | — | 0.35 | NO_PERP | — |
-| HUNT | pot | NO_DATA | 5 of 9 readings UNRESOLVED (continuation, short_term_fade, extension...) | 0.00 | — | — | — | — | 0.00 | — | 0.39 | NO_PERP | — |
-| EDU | pot | NO_DATA | 5 of 9 readings UNRESOLVED (continuation, short_term_fade, extension...); thin pool: pool is $69.1k; keep buys under ~$670 to stay under 2% impact | 0.00 | — | — | — | — | 0.00 | — | 0.57 | NO_PERP | — |
-| ORBS | pot | NO_DATA | 5 of 9 readings UNRESOLVED (continuation, short_term_fade, extension...) | 0.00 | — | — | — | — | 0.00 | — | 0.17 | NO_PERP | — |
-| 01 | pot | NO_DATA | 5 of 9 readings UNRESOLVED (continuation, short_term_fade, extension...) | 0.03 | — | — | — | — | 0.00 | — | 0.50 | NO_PERP | — |
-| MATIC | pot | NO_DATA | 5 of 9 readings UNRESOLVED (wake, current_heat, continuation...) | — | — | 0.00 | 0.00 | — | 0.00 | — | 0.08 | NO_PERP | — |
-| POL | pot | NO_DATA | 7 of 9 readings UNRESOLVED (wake, current_heat, continuation...); thin pool: pool is $24k; keep buys under ~$1.2k to stay under 2% impact | — | — | — | — | — | 0.00 | — | 0.03 | FLAT | NEUTRAL |
-| PLUME | pot | NO_DATA | 7 of 9 readings UNRESOLVED (wake, current_heat, continuation...); thin pool: pool is $33.3k; keep buys under ~$31 to stay under 2% impact | — | — | — | — | — | 0.00 | — | 0.13 | NO_PERP | — |
-| APE | pot | NO_DATA | 5 of 9 readings UNRESOLVED (wake, current_heat, continuation...); Main pool moved to a deeper pool (v3 0xac4b…7daf -> v4 0x9ecc…4441, liquidity $39,547 -> $42,057); thin pool: pool is $41.6k; keep buys under ~$980 to stay under 2% impact | — | — | 0.00 | 0.00 | — | 0.00 | — | 0.13 | FLAT | NEUTRAL |
-| DODO | pot | NO_DATA | 7 of 9 readings UNRESOLVED (wake, current_heat, continuation...); thin pool: pool is $86.2k; keep buys under ~$860 to stay under 2% impact | — | — | — | — | — | 0.00 | — | 0.15 | NO_PERP | — |
-| API3 | pot | NO_DATA | 7 of 9 readings UNRESOLVED (wake, current_heat, continuation...); Main pool moved to a deeper pool (v2 0x4dd2…e8c4 -> v4 0x81a9…b05f, liquidity $67,421 -> $522,253) | — | — | — | — | — | 0.00 | — | 0.42 | NO_PERP | — |
-| wojak | pot | NO_DATA | 7 of 9 readings UNRESOLVED (wake, current_heat, continuation...) | — | — | — | — | — | 0.00 | — | 0.45 | NO_PERP | — |
-| OMIKAMI | pot | NO_DATA | 7 of 9 readings UNRESOLVED (wake, current_heat, continuation...) | — | — | — | — | — | 0.00 | — | 0.71 | NO_PERP | — |
-| GNO | pot | NO_DATA | 7 of 9 readings UNRESOLVED (wake, current_heat, continuation...); thin pool: pool is $83.2k; keep buys under ~$6.3k to stay under 2% impact | — | — | — | — | — | 0.00 | — | 0.07 | NO_PERP | — |
-| GWEI | pot | UNTRUSTED | custom hook 0xbb10beffcae36fbde7869ab3c3be37b24cc910c4 (unknown hook logic; pool authority not established) | 0.00 | 0.00 | 0.00 | 0.00 | — | 0.00 | — | 0.13 | NO_PERP | — |
-| wOCT | pot | UNTRUSTED | custom hook 0x890681cff5ad2069f020027f41f5f68f6a292000 (unknown hook logic; pool authority not established) | 0.00 | — | — | — | — | 0.00 | — | 0.74 | NO_PERP | — |
-| FWA | pot | UNTRUSTED | custom hook 0x2c67eba8a50af0db5fba55f725247a75cbda6444 (unknown hook logic; pool authority not established) | 0.00 | — | — | — | — | 0.00 | — | 0.72 | NO_PERP | — |
+| QNT | pot | HOT | Continuation positive (0.38), no Exhaustion; Main pool moved to a deeper pool (v3 0x24ee…b9df -> v4 0xd574…991a, liquidity $420,701 -> $775,170) | 0.19 | 0.38 | 0.01 | 0.01 | — | 0.03 | — | 0.04 | NO_PERP | — |
+| STRK | pot | HOT | Continuation positive (0.33), no Exhaustion; thin pool: pool is $53.4k; keep buys under ~$1.3k to stay under 2% impact | 0.46 | 0.33 | 0.03 | 0.01 | — | 0.03 | — | 0.03 | NEW_LONGS | NEUTRAL |
+| QANX | pot | HOT | Wake promoted (H 0.05), no Exhaustion | 0.05 | 0.00 | 0.00 | 0.00 | — | 0.00 | — | 0.13 | NO_PERP | — |
+| KURO | pot | HOT | Wake promoted (H 0.00), no Exhaustion; thin pool: pool is $22.2k; keep buys under ~$210 to stay under 2% impact | 0.00 | 0.00 | 0.03 | 0.00 | — | 0.01 | — | 0.22 | NO_PERP | — |
+| WETH | major | COOLED | perp LONG_LIQUIDATION over 1h with price -1.2% | 0.08 | 0.00 | 0.00 | 0.01 | — | 0.00 | — | — | LONG_LIQUIDATION | NEUTRAL |
+| Casper | pot | COOLED | Exhaustion positive (0.57 >= 0.40); thin pool: pool is $14.1k; keep buys under ~$130 to stay under 2% impact | 0.00 | — | 0.57 | 0.00 | — | 0.00 | — | 0.25 | NO_PERP | — |
+| WBTC | major | WAIT | no Wake, no Continuation: nothing to act on | 0.10 | 0.00 | 0.00 | 0.01 | — | 0.00 | — | — | FLAT | NEUTRAL |
+| PAXG | major | WAIT | no Wake, no Continuation: nothing to act on | 0.01 | 0.00 | 0.00 | 0.00 | — | 0.00 | 0.00 | 0.17 | FLAT | NEUTRAL |
+| XAUt | major | WAIT | no Wake, no Continuation: nothing to act on | 0.01 | 0.09 | 0.00 | 0.00 | — | 0.00 | 0.00 | 0.10 | NO_PERP | — |
+| UNI | pot | WAIT | no Wake, no Continuation: nothing to act on | 0.14 | 0.00 | 0.00 | 0.01 | — | 0.00 | — | 0.11 | FLAT | NEUTRAL |
+| AAVE | pot | WAIT | no Wake, no Continuation: nothing to act on | 0.10 | 0.00 | 0.00 | 0.00 | — | 0.00 | 0.05 | 0.20 | FLAT | CROWDED_SHORT |
+| PEPE | pot | WAIT | no Wake, no Continuation: nothing to act on; pool moved, old depth unknown (v3 0x1195…7b58 -> v2 0xa43f…ec9f, new pool liquidity $20,871,371) | 0.15 | 0.19 | 0.02 | 0.01 | — | 0.00 | — | 0.29 | FLAT | NEUTRAL |
+| LINK | pot | WAIT | no Wake, no Continuation: nothing to act on | 0.10 | 0.00 | 0.00 | 0.00 | — | 0.00 | — | 0.10 | FLAT | NEUTRAL |
+| SKY | pot | WAIT | no Wake, no Continuation: nothing to act on; Main pool moved to a deeper pool (v3 0x7645…0628 -> v4 0x949c…43a3, liquidity $861,057 -> $1,076,926) | 0.04 | 0.13 | 0.01 | 0.00 | — | 0.00 | — | 0.17 | FLAT | NEUTRAL |
+| ENA | pot | WAIT | no Wake, no Continuation: nothing to act on | 0.16 | 0.00 | 0.00 | 0.00 | — | 0.11 | — | 0.04 | FLAT | CROWDED_SHORT |
+| NEAR | pot | WAIT | no Wake, no Continuation: nothing to act on | 0.18 | — | 0.00 | 0.01 | — | 0.00 | — | 0.29 | FLAT | CROWDED_SHORT |
+| WPEARL | pot | WAIT | no Wake, no Continuation: nothing to act on | 0.00 | — | 0.03 | 0.01 | — | 0.00 | — | 0.61 | NO_PERP | — |
+| ONDO | pot | WAIT | no Wake, no Continuation: nothing to act on | 0.13 | 0.08 | 0.05 | 0.01 | — | 0.00 | — | 0.07 | FLAT | NEUTRAL |
+| SPX | pot | WAIT | no Wake, no Continuation: nothing to act on | 0.13 | 0.00 | 0.00 | 0.00 | — | 0.00 | — | 0.31 | FLAT | NEUTRAL |
+| BEAM | pot | WAIT | no Wake, no Continuation: nothing to act on | 0.20 | 0.20 | 0.00 | 0.01 | — | 0.01 | — | 0.22 | NO_PERP | — |
+| RLB | pot | WAIT | no Wake, no Continuation: nothing to act on | 0.02 | — | 0.02 | 0.01 | — | 0.00 | — | 0.43 | NO_PERP | — |
+| NPC | pot | WAIT | no Wake, no Continuation: nothing to act on | 0.18 | 0.00 | 0.00 | 0.00 | — | 0.03 | — | 0.35 | NO_PERP | — |
+| RAIL | pot | WAIT | no Wake, no Continuation: nothing to act on | 0.07 | — | 0.00 | 0.00 | — | 0.00 | — | 0.55 | NO_PERP | — |
+| SNOWMOON | pot | WAIT | no Wake, no Continuation: nothing to act on | 0.00 | 0.00 | 0.00 | 0.00 | — | 0.13 | — | 0.20 | NO_PERP | — |
+| ETHFI | pot | WAIT | no Wake, no Continuation: nothing to act on | 0.14 | — | 0.00 | 0.00 | — | 0.00 | — | 0.08 | FLAT | NEUTRAL |
+| wTAO | pot | WAIT | no Wake, no Continuation: nothing to act on | 0.17 | 0.22 | 0.01 | 0.00 | — | 0.00 | — | 0.29 | NO_PERP | — |
+| LIT | pot | WAIT | no Wake, no Continuation: nothing to act on | 0.09 | — | 0.00 | 0.00 | — | 0.00 | — | 0.12 | FLAT | NEUTRAL |
+| ZAMA | pot | WAIT | no Wake, no Continuation: nothing to act on | 0.10 | 0.00 | 0.00 | 0.00 | — | 0.03 | — | 0.07 | NO_PERP | — |
+| TRAC | pot | WAIT | no Wake, no Continuation: nothing to act on | 0.10 | — | 0.02 | 0.01 | — | 0.00 | — | 0.11 | NO_PERP | — |
+| SPCXon | pot | WAIT | no Wake, no Continuation: nothing to act on | 0.01 | — | 0.00 | 0.00 | — | 0.00 | — | 0.49 | NO_PERP | — |
+| MEME | pot | WAIT | no Wake, no Continuation: nothing to act on | 0.00 | 0.00 | 0.02 | 0.00 | — | 0.00 | — | 0.13 | FLAT | CROWDED_SHORT |
+| RNDR | pot | WAIT | no Wake, no Continuation: nothing to act on | 0.17 | — | 0.00 | 0.01 | — | 0.00 | — | 0.10 | NO_PERP | — |
+| FET | pot | WAIT | no Wake, no Continuation: nothing to act on; Main pool moved to a deeper pool (v3 0x7441…5377 -> v4 0x3d8a…9528, liquidity $65,985 -> $842,623) | 0.00 | — | 0.01 | 0.00 | — | 0.00 | 0.00 | 0.15 | FLAT | CROWDED_SHORT |
+| SHFL | pot | WAIT | no Wake, no Continuation: nothing to act on | 0.00 | 0.00 | 0.00 | 0.00 | — | 0.00 | — | 0.46 | NO_PERP | — |
+| ICP | pot | WAIT | no Wake, no Continuation: nothing to act on | 0.14 | — | 0.00 | 0.01 | — | 0.00 | — | 0.39 | NEW_LONGS | CROWDED_SHORT |
+| DOGE | pot | WAIT | no Wake, no Continuation: nothing to act on | 0.08 | 0.00 | 0.00 | 0.00 | — | 0.00 | 0.00 | 0.66 | FLAT | NEUTRAL |
+| PENDLE | pot | WAIT | no Wake, no Continuation: nothing to act on | 0.10 | — | 0.00 | 0.00 | — | 0.00 | — | 0.05 | FLAT | NEUTRAL |
+| OHM | pot | WAIT | no Wake, no Continuation: nothing to act on | 0.03 | — | 0.00 | 0.00 | — | 0.00 | — | 0.31 | NO_PERP | — |
+| FLOKI | pot | WAIT | no Wake, no Continuation: nothing to act on | 0.10 | — | 0.00 | 0.00 | — | 0.00 | — | 0.36 | FLAT | NEUTRAL |
+| Neiro | pot | WAIT | no Wake, no Continuation: nothing to act on | 0.11 | — | 0.00 | 0.00 | — | 0.00 | 0.04 | 0.61 | SHORT_COVERING | NEUTRAL |
+| TEL | pot | WAIT | no Wake, no Continuation: nothing to act on; thin pool: pool is $71.2k; keep buys under ~$1.9k to stay under 2% impact | 0.14 | — | 0.00 | 0.00 | — | 0.00 | — | 0.06 | NO_PERP | — |
+| ASTEROID | pot | WAIT | no Wake, no Continuation: nothing to act on | 0.08 | 0.00 | 0.00 | 0.00 | — | 0.00 | — | 0.78 | NO_PERP | — |
+| SHIB | pot | WAIT | no Wake, no Continuation: nothing to act on | 0.16 | — | 0.00 | 0.00 | — | 0.00 | — | 0.05 | FLAT | NEUTRAL |
+| MORPHO | pot | WAIT | no Wake, no Continuation: nothing to act on; thin pool: pool is $63.4k; keep buys under ~$2k to stay under 2% impact | 0.17 | — | 0.00 | 0.00 | — | 0.00 | — | 0.04 | FLAT | CROWDED_SHORT |
+| INJ | pot | WAIT | no Wake, no Continuation: nothing to act on; Main pool moved to a deeper pool (v3 0x6c06…3aa8 -> v4 0xbe0c…cbb3, liquidity $41,651 -> $290,977) | 0.00 | — | 0.00 | 0.00 | — | 0.00 | — | 0.15 | FLAT | CROWDED_SHORT |
+| Yee | pot | WAIT | no Wake, no Continuation: nothing to act on | 0.15 | — | 0.00 | 0.00 | — | 0.00 | — | 0.50 | NO_PERP | — |
+| M87 | pot | WAIT | no Wake, no Continuation: nothing to act on | 0.10 | 0.00 | 0.00 | 0.00 | — | 0.00 | — | 0.64 | NO_PERP | — |
+| EUL | pot | WAIT | no Wake, no Continuation: nothing to act on; Main pool moved to a deeper pool (v3 0xb003…9fb4 -> v4 0x8397…6baa, liquidity $11,799 -> $369,706) | 0.00 | 0.00 | 0.01 | 0.01 | — | 0.00 | — | 0.16 | NO_PERP | — |
+| AURORA | pot | WAIT | no Wake, no Continuation: nothing to act on | 0.11 | — | — | — | — | 0.00 | 0.01 | 0.27 | NO_PERP | — |
+| CTM | pot | WAIT | no Wake, no Continuation: nothing to act on | 0.05 | 0.00 | 0.00 | 0.00 | — | 0.03 | — | 0.50 | NO_PERP | — |
+| FOLD | pot | WAIT | no Wake, no Continuation: nothing to act on | 0.06 | — | 0.00 | 0.00 | — | 0.00 | — | 0.40 | NO_PERP | — |
+| WLD | pot | WAIT | no Wake, no Continuation: nothing to act on; thin pool: pool is $96.1k; keep buys under ~$2.4k to stay under 2% impact | 0.03 | — | 0.01 | 0.00 | — | 0.00 | — | 0.03 | FLAT | NEUTRAL |
+| USUAL | pot | WAIT | no Wake, no Continuation: nothing to act on | 0.15 | 0.00 | 0.00 | 0.01 | — | 0.01 | — | 0.21 | NEW_LONGS | NEUTRAL |
+| DRV | pot | WAIT | no Wake, no Continuation: nothing to act on; security check pending | 0.00 | 0.00 | 0.00 | 0.00 | — | 0.01 | — | 0.17 | NO_PERP | — |
+| ADS | pot | WAIT | no Wake, no Continuation: nothing to act on | 0.11 | — | 0.00 | 0.00 | — | 0.00 | — | 0.42 | NO_PERP | — |
+| NIL | pot | WAIT | no Wake, no Continuation: nothing to act on; security check pending | 0.01 | — | 0.00 | 0.00 | — | 0.00 | — | 0.30 | FLAT | NEUTRAL |
+| ANON | pot | WAIT | no Wake, no Continuation: nothing to act on | 0.00 | — | 0.00 | 0.00 | — | 0.00 | 0.00 | 0.34 | NO_PERP | — |
+| IMD | pot | WAIT | no Wake, no Continuation: nothing to act on | 0.04 | 0.00 | 0.00 | 0.00 | — | 0.00 | — | 0.40 | NO_PERP | — |
+| CON | pot | WAIT | no Wake, no Continuation: nothing to act on | 0.14 | 0.00 | 0.00 | 0.01 | — | 0.02 | — | 0.52 | NO_PERP | — |
+| VSN | pot | WAIT | no Wake, no Continuation: nothing to act on; security check pending | 0.00 | — | 0.01 | 0.01 | — | 0.00 | — | 0.37 | NO_PERP | — |
+| LQDM | pot | WAIT | no Wake, no Continuation: nothing to act on | 0.05 | — | — | — | — | 0.00 | 0.00 | 0.38 | NO_PERP | — |
+| SHX | pot | WAIT | no Wake, no Continuation: nothing to act on | 0.04 | — | 0.00 | 0.00 | — | 0.00 | — | 0.46 | NO_PERP | — |
+| APE | pot | WAIT | no Wake, no Continuation: nothing to act on; Main pool moved to a deeper pool (v3 0xac4b…7daf -> v4 0x9ecc…4441, liquidity $39,547 -> $42,057); thin pool: pool is $39.5k; keep buys under ~$900 to stay under 2% impact | 0.14 | — | — | — | — | 0.00 | 0.00 | 0.07 | FLAT | NEUTRAL |
+| WOO | pot | WAIT | no Wake, no Continuation: nothing to act on | 0.14 | — | 0.01 | 0.00 | — | 0.00 | — | 0.33 | NO_PERP | — |
+| CAW | pot | WAIT | no Wake, no Continuation: nothing to act on | 0.05 | — | 0.00 | 0.00 | — | 0.00 | — | 0.63 | NO_PERP | — |
+| HYPER | pot | NO_DATA | 5 of 9 readings UNRESOLVED (continuation, short_term_fade, extension...); thin pool: pool is $95.9k; keep buys under ~$930 to stay under 2% impact | 0.03 | — | — | — | — | 0.04 | — | 0.30 | FLAT | NEUTRAL |
+| ADI | pot | NO_DATA | 5 of 9 readings UNRESOLVED (continuation, short_term_fade, extension...); security check pending | 0.00 | — | — | — | — | 0.00 | — | 0.13 | NO_PERP | — |
+| NAORIS | pot | NO_DATA | 5 of 9 readings UNRESOLVED (continuation, short_term_fade, extension...) | 0.00 | — | — | — | — | 0.00 | — | 0.08 | NO_PERP | — |
+| COMP | pot | NO_DATA | 5 of 9 readings UNRESOLVED (continuation, short_term_fade, extension...); Main pool moved to a deeper pool (v3 0x4786…4c0f -> v3 0xea4b…2ab6, liquidity $454,787 -> $686,794) | 0.00 | — | — | — | — | 0.00 | — | 0.30 | LONG_LIQUIDATION | NEUTRAL |
+| puppies | pot | NO_DATA | 5 of 9 readings UNRESOLVED (continuation, short_term_fade, extension...) | 0.04 | — | — | — | — | 0.00 | — | 0.49 | NO_PERP | — |
+| REKT | pot | NO_DATA | 5 of 9 readings UNRESOLVED (continuation, short_term_fade, extension...) | 0.08 | — | — | — | — | 0.00 | — | 0.45 | NO_PERP | — |
+| Mog | pot | NO_DATA | 5 of 9 readings UNRESOLVED (continuation, short_term_fade, extension...) | 0.09 | — | — | — | — | 0.00 | — | 0.60 | NO_PERP | — |
+| SSV | pot | NO_DATA | 5 of 9 readings UNRESOLVED (continuation, short_term_fade, extension...) | 0.00 | — | — | — | — | 0.00 | — | 0.22 | NO_PERP | — |
+| SUPER | pot | NO_DATA | 5 of 9 readings UNRESOLVED (continuation, short_term_fade, extension...) | 0.12 | — | — | — | — | 0.00 | — | 0.37 | FLAT | NEUTRAL |
+| HEZ | pot | NO_DATA | 5 of 9 readings UNRESOLVED (continuation, short_term_fade, extension...) | 0.03 | — | — | — | — | 0.00 | — | 0.57 | NO_PERP | — |
+| CRV | pot | NO_DATA | 5 of 9 readings UNRESOLVED (continuation, short_term_fade, extension...); Main pool moved to a deeper pool (v3 0x919f…af79 -> v4 0x540a…6557, liquidity $99,198 -> $179,965) | 0.09 | — | — | — | — | 0.00 | — | 0.15 | FLAT | CROWDED_SHORT |
+| ZRO | pot | NO_DATA | 5 of 9 readings UNRESOLVED (continuation, short_term_fade, extension...); thin pool: pool is $32k; keep buys under ~$580 to stay under 2% impact | 0.18 | — | — | — | — | 0.00 | — | 0.04 | FLAT | NEUTRAL |
+| HEX | pot | NO_DATA | 5 of 9 readings UNRESOLVED (continuation, short_term_fade, extension...) | 0.06 | — | — | — | — | 0.00 | — | 0.31 | NO_PERP | — |
+| ELON | pot | NO_DATA | 5 of 9 readings UNRESOLVED (continuation, short_term_fade, extension...) | 0.11 | — | — | — | — | 0.00 | — | 0.75 | NO_PERP | — |
+| AMP | pot | NO_DATA | 5 of 9 readings UNRESOLVED (continuation, short_term_fade, extension...); thin pool: pool is $33.7k; keep buys under ~$310 to stay under 2% impact | 0.26 | — | — | — | — | 0.00 | — | 0.10 | NO_PERP | — |
+| SUSHI | pot | NO_DATA | 5 of 9 readings UNRESOLVED (continuation, short_term_fade, extension...); thin pool: pool is $64.2k; keep buys under ~$620 to stay under 2% impact | 0.10 | — | — | — | — | 0.00 | — | 0.16 | FLAT | NEUTRAL |
+| FORT | pot | NO_DATA | 5 of 9 readings UNRESOLVED (continuation, short_term_fade, extension...) | 0.00 | — | — | — | — | 0.00 | — | 0.17 | NO_PERP | — |
+| AIOZ | pot | NO_DATA | 5 of 9 readings UNRESOLVED (continuation, short_term_fade, extension...) | 0.10 | — | — | — | — | 0.00 | — | 0.47 | NO_PERP | — |
+| XYO | pot | NO_DATA | 5 of 9 readings UNRESOLVED (continuation, short_term_fade, extension...); Main pool moved to a deeper pool (v3 0xe331…c2da -> v4 0x3485…9906, liquidity $18,686 -> $148,008) | 0.09 | — | — | — | — | 0.00 | — | 0.20 | NO_PERP | — |
+| ANYONE | pot | NO_DATA | 5 of 9 readings UNRESOLVED (continuation, short_term_fade, extension...) | 0.08 | — | — | — | — | 0.00 | — | 0.50 | NO_PERP | — |
+| XCN | pot | NO_DATA | 5 of 9 readings UNRESOLVED (continuation, short_term_fade, extension...) | 0.03 | — | — | — | — | 0.00 | — | 0.18 | NO_PERP | — |
+| APU | pot | NO_DATA | 5 of 9 readings UNRESOLVED (continuation, short_term_fade, extension...) | 0.09 | — | — | — | — | 0.00 | — | 0.72 | NO_PERP | — |
+| GRT | pot | NO_DATA | 5 of 9 readings UNRESOLVED (continuation, short_term_fade, extension...); thin pool: pool is $87.8k; keep buys under ~$870 to stay under 2% impact | 0.18 | — | — | — | — | 0.00 | — | 0.09 | NO_PERP | — |
+| BANANA | pot | NO_DATA | 5 of 9 readings UNRESOLVED (continuation, short_term_fade, extension...) | 0.14 | — | — | — | — | 0.00 | — | 0.50 | FLAT | NEUTRAL |
+| KCS | pot | NO_DATA | 5 of 9 readings UNRESOLVED (continuation, short_term_fade, extension...) | 0.08 | — | — | — | — | 0.00 | — | 0.26 | NO_PERP | — |
+| STORJ | pot | NO_DATA | 5 of 9 readings UNRESOLVED (continuation, short_term_fade, extension...); thin pool: pool is $33.6k; keep buys under ~$310 to stay under 2% impact | 0.00 | — | — | — | — | 0.00 | — | 0.19 | NO_PERP | — |
+| POPO | pot | NO_DATA | 5 of 9 readings UNRESOLVED (continuation, short_term_fade, extension...); thin pool: pool is $15.5k; keep buys under ~$150 to stay under 2% impact | 0.29 | — | — | — | — | 0.00 | — | 0.42 | NO_PERP | — |
+| POWR | pot | NO_DATA | 5 of 9 readings UNRESOLVED (continuation, short_term_fade, extension...) | 0.09 | — | — | — | — | 0.00 | — | 0.34 | NO_PERP | — |
+| PQE | pot | NO_DATA | 5 of 9 readings UNRESOLVED (continuation, short_term_fade, extension...); thin pool: pool is $6.9k; keep buys under ~$67 to stay under 2% impact | 0.85 | — | — | — | — | 0.00 | — | 0.30 | NO_PERP | — |
+| APEX | pot | NO_DATA | 5 of 9 readings UNRESOLVED (continuation, short_term_fade, extension...) | 0.00 | — | — | — | — | 0.00 | — | 0.14 | FLAT | NEUTRAL |
+| NEXO | pot | NO_DATA | 5 of 9 readings UNRESOLVED (continuation, short_term_fade, extension...) | 0.08 | — | — | — | — | 0.00 | — | 0.13 | NO_PERP | — |
+| ATH | pot | NO_DATA | 5 of 9 readings UNRESOLVED (continuation, short_term_fade, extension...) | 0.19 | — | — | — | — | 0.00 | — | 0.16 | NO_PERP | — |
+| KISHU | pot | NO_DATA | 5 of 9 readings UNRESOLVED (continuation, short_term_fade, extension...) | 0.09 | — | — | — | — | 0.00 | — | 0.72 | NO_PERP | — |
+| BGB | pot | NO_DATA | 5 of 9 readings UNRESOLVED (continuation, short_term_fade, extension...) | 0.00 | — | — | — | — | 0.00 | — | 0.07 | NO_PERP | — |
+| TRX | pot | NO_DATA | 5 of 9 readings UNRESOLVED (continuation, short_term_fade, extension...) | 0.00 | — | — | — | — | 0.00 | — | 0.34 | FLAT | NEUTRAL |
+| MNT | pot | NO_DATA | 5 of 9 readings UNRESOLVED (continuation, short_term_fade, extension...); thin pool: pool is $8.8k; keep buys under ~$170 to stay under 2% impact | 0.09 | — | — | — | — | 0.00 | — | 0.04 | FLAT | NEUTRAL |
+| LEAN | pot | NO_DATA | 5 of 9 readings UNRESOLVED (continuation, short_term_fade, extension...); thin pool: pool is $8.2k; keep buys under ~$81 to stay under 2% impact | 0.09 | — | — | — | — | 0.00 | — | 0.95 | NO_PERP | — |
+| NYM | pot | NO_DATA | 5 of 9 readings UNRESOLVED (continuation, short_term_fade, extension...); thin pool: pool is $82.2k; keep buys under ~$1.8k to stay under 2% impact | 0.13 | — | — | — | — | 0.00 | — | 0.29 | NO_PERP | — |
+| NVDAon | pot | NO_DATA | 5 of 9 readings UNRESOLVED (continuation, short_term_fade, extension...); thin pool: pool is $95.5k; keep buys under ~$11k to stay under 2% impact | 0.00 | — | — | — | — | 0.00 | — | 0.25 | NO_PERP | — |
+| H | pot | NO_DATA | 5 of 9 readings UNRESOLVED (continuation, short_term_fade, extension...); security check pending | 0.00 | — | — | — | — | 0.00 | — | 0.21 | NO_PERP | — |
+| INX | pot | NO_DATA | 5 of 9 readings UNRESOLVED (continuation, short_term_fade, extension...) | 0.14 | — | — | — | — | 0.00 | — | 0.19 | NO_PERP | — |
+| ARB | pot | NO_DATA | 5 of 9 readings UNRESOLVED (continuation, short_term_fade, extension...); thin pool: pool is $18.2k; keep buys under ~$360 to stay under 2% impact | 0.19 | — | — | — | — | 0.00 | — | 0.06 | FLAT | NEUTRAL |
+| KITE | pot | NO_DATA | 5 of 9 readings UNRESOLVED (continuation, short_term_fade, extension...) | 0.00 | — | — | — | — | 0.00 | — | 0.15 | NO_PERP | — |
+| ZIK | pot | NO_DATA | 5 of 9 readings UNRESOLVED (continuation, short_term_fade, extension...); Main pool moved to a deeper pool (v3 0x84fd…bd5a -> v4 0x5202…f2c6, liquidity $2,238,971 -> $4,743,469) | 0.08 | — | — | — | — | 0.00 | — | 0.31 | NO_PERP | — |
+| FUN | pot | NO_DATA | 5 of 9 readings UNRESOLVED (continuation, short_term_fade, extension...) | 0.00 | — | — | — | — | 0.00 | — | 0.24 | NO_PERP | — |
+| STOCKER | pot | NO_DATA | 5 of 9 readings UNRESOLVED (continuation, short_term_fade, extension...); thin pool: pool is $15.4k; keep buys under ~$220 to stay under 2% impact | 0.09 | — | — | — | — | 0.00 | — | 0.52 | NO_PERP | — |
+| W | pot | NO_DATA | 5 of 9 readings UNRESOLVED (continuation, short_term_fade, extension...); thin pool: pool is $57.7k; keep buys under ~$1.5k to stay under 2% impact | 0.18 | — | — | — | — | 0.00 | — | 0.18 | FLAT | NEUTRAL |
+| WLFI | pot | NO_DATA | 5 of 9 readings UNRESOLVED (continuation, short_term_fade, extension...) | 0.07 | — | — | — | — | 0.00 | — | 0.13 | FLAT | NEUTRAL |
+| RAVE | pot | NO_DATA | 5 of 9 readings UNRESOLVED (continuation, short_term_fade, extension...); thin pool: pool is $61.3k; keep buys under ~$740 to stay under 2% impact | 0.00 | — | — | — | — | 0.00 | — | 0.18 | NO_PERP | — |
+| CFG | pot | NO_DATA | 5 of 9 readings UNRESOLVED (continuation, short_term_fade, extension...) | 0.10 | — | — | — | — | 0.00 | — | 0.20 | NO_PERP | — |
+| TRIA | pot | NO_DATA | 5 of 9 readings UNRESOLVED (continuation, short_term_fade, extension...) | 0.00 | — | — | — | — | 0.00 | — | 0.35 | NO_PERP | — |
+| SYRUP | pot | NO_DATA | 5 of 9 readings UNRESOLVED (continuation, short_term_fade, extension...) | 0.10 | — | — | — | — | 0.00 | — | 0.22 | FLAT | NEUTRAL |
+| FLUID | pot | NO_DATA | 5 of 9 readings UNRESOLVED (continuation, short_term_fade, extension...) | 0.09 | — | — | — | — | 0.00 | — | 0.44 | NO_PERP | — |
+| RARE | pot | NO_DATA | 5 of 9 readings UNRESOLVED (continuation, short_term_fade, extension...); thin pool: pool is $54.7k; keep buys under ~$540 to stay under 2% impact | 0.09 | — | — | — | — | 0.00 | — | 0.30 | NO_PERP | — |
+| SPK | pot | NO_DATA | 5 of 9 readings UNRESOLVED (continuation, short_term_fade, extension...) | 0.00 | — | — | — | — | 0.00 | — | 0.21 | NO_PERP | — |
+| HUNT | pot | NO_DATA | 5 of 9 readings UNRESOLVED (continuation, short_term_fade, extension...) | 0.02 | — | — | — | — | 0.00 | — | 0.46 | NO_PERP | — |
+| AEVO | pot | NO_DATA | 5 of 9 readings UNRESOLVED (continuation, short_term_fade, extension...) | 0.09 | — | — | — | — | 0.00 | — | 0.34 | NO_PERP | — |
+| EDU | pot | NO_DATA | 5 of 9 readings UNRESOLVED (continuation, short_term_fade, extension...); thin pool: pool is $67.1k; keep buys under ~$650 to stay under 2% impact | 0.00 | — | — | — | — | 0.00 | — | 0.73 | NO_PERP | — |
+| ORBS | pot | NO_DATA | 5 of 9 readings UNRESOLVED (continuation, short_term_fade, extension...) | 0.00 | — | — | — | — | 0.00 | — | 0.19 | NO_PERP | — |
+| 01 | pot | NO_DATA | 5 of 9 readings UNRESOLVED (continuation, short_term_fade, extension...) | 0.07 | — | — | — | — | 0.00 | — | 0.72 | NO_PERP | — |
+| DEXE | pot | NO_DATA | 5 of 9 readings UNRESOLVED (continuation, short_term_fade, extension...) | 0.19 | — | — | — | — | 0.00 | — | 0.14 | NO_PERP | — |
+| CHIP | pot | NO_DATA | 5 of 9 readings UNRESOLVED (continuation, short_term_fade, extension...); thin pool: pool is $61.8k; keep buys under ~$590 to stay under 2% impact | 0.00 | — | — | — | — | 0.00 | — | 0.91 | FLAT | CROWDED_SHORT |
+| MATIC | pot | NO_DATA | 5 of 9 readings UNRESOLVED (continuation, short_term_fade, extension...) | 0.12 | — | — | — | — | 0.00 | — | 0.05 | NO_PERP | — |
+| COW | pot | NO_DATA | 5 of 9 readings UNRESOLVED (continuation, short_term_fade, extension...) | 0.05 | — | — | — | — | 0.00 | — | 0.18 | NO_PERP | — |
+| API3 | pot | NO_DATA | 5 of 9 readings UNRESOLVED (continuation, short_term_fade, extension...); Main pool moved to a deeper pool (v2 0x4dd2…e8c4 -> v4 0x81a9…b05f, liquidity $67,421 -> $522,253) | 0.09 | — | — | — | — | 0.00 | — | 0.41 | NO_PERP | — |
+| wojak | pot | NO_DATA | 5 of 9 readings UNRESOLVED (continuation, short_term_fade, extension...) | 0.06 | — | — | — | — | 0.00 | — | 0.46 | NO_PERP | — |
+| OMIKAMI | pot | NO_DATA | 5 of 9 readings UNRESOLVED (continuation, short_term_fade, extension...) | 0.00 | — | — | — | — | 0.00 | — | 0.71 | NO_PERP | — |
+| GNO | pot | NO_DATA | 5 of 9 readings UNRESOLVED (continuation, short_term_fade, extension...); Main pool moved to a deeper pool (v3 0xf787…1744 -> v3 0xa464…7aee, liquidity $44,318 -> $56,384); thin pool: pool is $57.1k; keep buys under ~$1.6k to stay under 2% impact | 0.10 | — | — | — | — | 0.00 | — | 0.04 | NO_PERP | — |
+| XPR | pot | NO_DATA | 5 of 9 readings UNRESOLVED (continuation, short_term_fade, extension...); thin pool: pool is $64.5k; keep buys under ~$2.1k to stay under 2% impact | 0.03 | — | — | — | — | 0.00 | — | 0.13 | NO_PERP | — |
+| SATOSHI | pot | NO_DATA | 5 of 9 readings UNRESOLVED (continuation, short_term_fade, extension...); thin pool: pool is $5.8k; keep buys under ~$57 to stay under 2% impact | 0.09 | — | — | — | — | 0.00 | — | 0.99 | NO_PERP | — |
+| 1INCH | pot | NO_DATA | 5 of 9 readings UNRESOLVED (continuation, short_term_fade, extension...) | 0.10 | — | — | — | — | 0.00 | — | 0.26 | NO_PERP | — |
+| TONCOIN | pot | NO_DATA | 5 of 9 readings UNRESOLVED (continuation, short_term_fade, extension...) | 0.09 | — | — | — | — | 0.00 | — | 0.58 | NO_PERP | — |
+| CRO | pot | NO_DATA | 5 of 9 readings UNRESOLVED (continuation, short_term_fade, extension...) | 0.09 | — | — | — | — | 0.00 | — | 0.09 | NO_PERP | — |
+| DEXT | pot | NO_DATA | 5 of 9 readings UNRESOLVED (continuation, short_term_fade, extension...) | 0.13 | — | — | — | — | 0.00 | — | 0.32 | NO_PERP | — |
+| NEWT | pot | NO_DATA | 5 of 9 readings UNRESOLVED (continuation, short_term_fade, extension...); security check pending | 0.10 | — | — | — | — | 0.00 | — | 0.18 | NO_PERP | — |
+| TOKEN | pot | NO_DATA | 5 of 9 readings UNRESOLVED (continuation, short_term_fade, extension...) | 0.06 | — | — | — | — | 0.00 | — | 0.63 | NO_PERP | — |
+| LQTY | pot | NO_DATA | 5 of 9 readings UNRESOLVED (continuation, short_term_fade, extension...) | 0.08 | — | — | — | — | 0.00 | — | 0.40 | NO_PERP | — |
+| PROMPT | pot | NO_DATA | 5 of 9 readings UNRESOLVED (continuation, short_term_fade, extension...) | 0.00 | — | — | — | — | 0.00 | — | 0.28 | NO_PERP | — |
+| zc | pot | NO_DATA | 5 of 9 readings UNRESOLVED (continuation, short_term_fade, extension...); thin pool: pool is $51.1k; keep buys under ~$510 to stay under 2% impact | 0.10 | — | — | — | — | 0.00 | — | 0.48 | NO_PERP | — |
+| $PAAL | pot | NO_DATA | 5 of 9 readings UNRESOLVED (continuation, short_term_fade, extension...) | 0.06 | — | — | — | — | 0.00 | — | 0.67 | NO_PERP | — |
+| MOCA | pot | NO_DATA | 5 of 9 readings UNRESOLVED (continuation, short_term_fade, extension...) | 0.15 | — | — | — | — | 0.00 | — | 0.18 | NO_PERP | — |
+| EIGEN | pot | UNTRUSTED | 60% of liquidity pulled in 24h; thin pool: pool is $78.5k; keep buys under ~$520 to stay under 2% impact | 0.09 | — | — | — | — | 0.00 | — | 0.15 | FLAT | NEUTRAL |
+| TAC | pot | UNTRUSTED | 29% of liquidity pulled in 24h; thin pool: pool is $28.3k; keep buys under ~$730 to stay under 2% impact | 0.10 | 0.00 | 0.00 | 0.00 | — | 0.00 | — | 0.17 | NO_PERP | — |
+| GWEI | pot | UNTRUSTED | custom hook 0xbb10beffcae36fbde7869ab3c3be37b24cc910c4 (unknown hook logic; pool authority not established) | 0.00 | — | — | — | — | 0.00 | — | 0.19 | NO_PERP | — |
+| wOCT | pot | UNTRUSTED | custom hook 0x890681cff5ad2069f020027f41f5f68f6a292000 (unknown hook logic; pool authority not established) | 0.09 | — | — | — | — | 0.00 | — | 0.76 | NO_PERP | — |
+| FWA | pot | UNTRUSTED | custom hook 0x2c67eba8a50af0db5fba55f725247a75cbda6444 (unknown hook logic; pool authority not established) | 0.09 | — | — | — | — | 0.00 | — | 0.76 | NO_PERP | — |
 
 Trust is security (GoPlus) + pool authority (approved factory, or verified v4 PoolId without a custom hook) + pool stability (no > 25% net liquidity pull in 24h on the current pool; a main-pool change in the last 24h is UNTRUSTED only if the new pool is shallower or unverified, while a move to a deeper verified pool keeps the verdict with a "Main pool moved to a deeper pool" note). Pool size is not a trust criterion. Stablecoins (known list, or a 30-day price within $0.97–$1.03 with daily volatility ≤ 0.5%) are excluded from the pot.
 
-### Thin pools (33)
+### Thin pools (32)
 
 Pools under $100k keep their normal verdict and get a warning with the largest buy that keeps estimated price impact under 2%. The size comes from on-chain quotes of the pool itself (V2 router, QuoterV2, PancakeSwap QuoterV2, V4Quoter) for a ladder from $5 to $20k, measured against a $1 quote so the pool fee cancels out. It's refreshed every 10 minutes.
 
 | Token | Label | Venue | Pool liquidity | Max buy (< 2% impact) | Basis |
 |---|---|---|---|---|---|
-| PQE | HOT_STRETCHED | v2 | $7,335 | $68 | UniswapV2Router02.getAmountsOut |
-| LEAN | HOT | v2 | $8,333 | $83 | UniswapV2Router02.getAmountsOut |
-| MNT | WAIT | v3 | $9,724 | $190 | Uniswap QuoterV2 |
-| Casper | COOLED | v2 | $11,041 | $110 | UniswapV2Router02.getAmountsOut |
-| ATOS | NO_DATA | v4 | $14,765 | $1,300 | Uniswap V4Quoter |
-| POPO | NO_DATA | v2 | $16,753 | $160 | UniswapV2Router02.getAmountsOut |
-| STOCKER | NO_DATA | v3 | $17,036 | $160 | Uniswap QuoterV2 |
-| ARB | WAIT | v3 | $19,407 | $400 | Uniswap QuoterV2 |
-| POL | NO_DATA | v3 | $24,019 | $1,200 | Uniswap QuoterV2 |
-| KURO | WAIT | v2 | $24,430 | $240 | UniswapV2Router02.getAmountsOut |
-| PNDC | NO_DATA | v3 | $28,824 | $120 | Uniswap QuoterV2 |
-| PLUME | NO_DATA | v4 | $33,265 | $31 | Uniswap V4Quoter |
-| ZRO | NO_DATA | v3 | $33,373 | $600 | Uniswap QuoterV2 |
-| AMP | NO_DATA | v2 | $35,321 | $330 | UniswapV2Router02.getAmountsOut |
-| STORJ | WAIT | v2 | $36,342 | $340 | UniswapV2Router02.getAmountsOut |
-| TAC | NO_DATA | v4 | $39,463 | $1,100 | Uniswap V4Quoter |
-| APE | NO_DATA | v4 | $41,637 | $980 | Uniswap V4Quoter |
-| RIO | NO_DATA | v3 | $52,087 | $780 | Uniswap QuoterV2 |
-| STRK | WAIT | v3 | $53,051 | $1,100 | Uniswap QuoterV2 |
-| zc | NO_DATA | v2 | $57,276 | $560 | UniswapV2Router02.getAmountsOut |
-| RARE | NO_DATA | v4 | $57,917 | $580 | Uniswap V4Quoter |
-| STRCx | NO_DATA | v4 | $58,222 | $890 | Uniswap V4Quoter |
-| W | NO_DATA | v4 | $61,031 | $1,600 | Uniswap V4Quoter |
-| RAVE | WAIT | v4 | $61,320 | $740 | Uniswap V4Quoter |
-| CHIP | WAIT | v3 | $62,598 | $590 | Uniswap QuoterV2 |
-| MORPHO | NO_DATA | v3 | $67,348 | $2,100 | Uniswap QuoterV2 |
-| SUSHI | NO_DATA | v2 | $68,376 | $660 | UniswapV2Router02.getAmountsOut |
-| EDU | NO_DATA | v2 | $69,128 | $670 | UniswapV2Router02.getAmountsOut |
-| TEL | WAIT | v3 | $75,534 | $2,000 | Uniswap QuoterV2 |
-| GNO | NO_DATA | v3 | $83,168 | $6,300 | Uniswap QuoterV2 |
-| NYM | NO_DATA | v3 | $86,024 | $2,700 | Uniswap QuoterV2 |
-| DODO | NO_DATA | v2 | $86,244 | $860 | UniswapV2Router02.getAmountsOut |
-| GRT | NO_DATA | v2 | $91,682 | $930 | UniswapV2Router02.getAmountsOut |
+| SATOSHI | NO_DATA | v2 | $5,807 | $57 | UniswapV2Router02.getAmountsOut |
+| PQE | NO_DATA | v2 | $6,891 | $67 | UniswapV2Router02.getAmountsOut |
+| LEAN | NO_DATA | v2 | $8,184 | $81 | UniswapV2Router02.getAmountsOut |
+| MNT | NO_DATA | v3 | $8,771 | $170 | Uniswap QuoterV2 |
+| Casper | COOLED | v2 | $14,055 | $130 | UniswapV2Router02.getAmountsOut |
+| STOCKER | NO_DATA | v3 | $15,439 | $220 | Uniswap QuoterV2 |
+| POPO | NO_DATA | v2 | $15,467 | $150 | UniswapV2Router02.getAmountsOut |
+| ARB | NO_DATA | v3 | $18,175 | $360 | Uniswap QuoterV2 |
+| KURO | HOT | v2 | $22,247 | $210 | UniswapV2Router02.getAmountsOut |
+| TAC | UNTRUSTED | v4 | $28,272 | $730 | Uniswap V4Quoter |
+| ZRO | NO_DATA | v3 | $31,963 | $580 | Uniswap QuoterV2 |
+| STORJ | NO_DATA | v2 | $33,606 | $310 | UniswapV2Router02.getAmountsOut |
+| AMP | NO_DATA | v2 | $33,730 | $310 | UniswapV2Router02.getAmountsOut |
+| APE | WAIT | v4 | $39,496 | $900 | Uniswap V4Quoter |
+| zc | NO_DATA | v2 | $51,095 | $510 | UniswapV2Router02.getAmountsOut |
+| STRK | HOT | v3 | $53,385 | $1,300 | Uniswap QuoterV2 |
+| RARE | NO_DATA | v4 | $54,709 | $540 | Uniswap V4Quoter |
+| GNO | NO_DATA | v3 | $57,100 | $1,600 | Uniswap QuoterV2 |
+| W | NO_DATA | v4 | $57,709 | $1,500 | Uniswap V4Quoter |
+| RAVE | NO_DATA | v4 | $61,293 | $740 | Uniswap V4Quoter |
+| CHIP | NO_DATA | v3 | $61,776 | $590 | Uniswap QuoterV2 |
+| MORPHO | WAIT | v3 | $63,402 | $2,000 | Uniswap QuoterV2 |
+| SUSHI | NO_DATA | v2 | $64,223 | $620 | UniswapV2Router02.getAmountsOut |
+| XPR | NO_DATA | v3 | $64,508 | $2,100 | Uniswap QuoterV2 |
+| EDU | NO_DATA | v2 | $67,149 | $650 | UniswapV2Router02.getAmountsOut |
+| TEL | WAIT | v3 | $71,208 | $1,900 | Uniswap QuoterV2 |
+| EIGEN | UNTRUSTED | v3 | $78,471 | $520 | Uniswap QuoterV2 |
+| NYM | NO_DATA | v3 | $82,175 | $1,800 | Uniswap QuoterV2 |
+| GRT | NO_DATA | v2 | $87,795 | $870 | UniswapV2Router02.getAmountsOut |
+| NVDAon | NO_DATA | v4 | $95,548 | $11,000 | Uniswap V4Quoter |
+| HYPER | NO_DATA | v3 | $95,896 | $930 | Uniswap QuoterV2 |
+| WLD | WAIT | v3 | $96,116 | $2,400 | Uniswap QuoterV2 |
 
 Action: HOT and COOLING tokens would carry a read-only Uniswap API quote ($1,000 USDC → token). **There's no `UNISWAP_API_KEY` in the Keychain or in the HQ env files**, so every action is `null` with `action_status: "quote unavailable: no API key"`.
 
@@ -230,87 +234,87 @@ Action: HOT and COOLING tokens would carry a read-only Uniswap API quote ($1,000
 
 | Reading | Why | Tokens |
 |---|---|---|
-| buy_juice | fewer than two non-stale blocks | 64 |
-| continuation | 2 priced bins in last 24m (need >= 4) | 14 |
-| continuation | only 7/40 bins have trades (price) | 12 |
-| short_term_fade | only 7/40 bins have trades (price) | 12 |
-| extension | only 7/40 bins have trades (price) | 12 |
-| exhaustion | only 7/40 bins have trades (price) | 12 |
-| continuation | 3 priced bins in last 24m (need >= 4) | 11 |
-| continuation | only 11/40 bins have trades (price) | 10 |
-| short_term_fade | only 11/40 bins have trades (price) | 10 |
-| extension | only 11/40 bins have trades (price) | 10 |
-| exhaustion | only 11/40 bins have trades (price) | 10 |
-| continuation | only 9/40 bins have trades (price) | 10 |
-| short_term_fade | only 9/40 bins have trades (price) | 10 |
-| extension | only 9/40 bins have trades (price) | 10 |
-| exhaustion | only 9/40 bins have trades (price) | 10 |
-| wake | 3 observations in 40m (need >= 5) | 10 |
-| current_heat | 3 observations in 40m (need >= 5) | 10 |
-| short_term_fade | priced bins prior=3/8 current=1/4 | 7 |
-| continuation | only 5/40 bins have trades (price) | 7 |
-| short_term_fade | only 5/40 bins have trades (price) | 7 |
-| extension | only 5/40 bins have trades (price) | 7 |
-| exhaustion | only 5/40 bins have trades (price) | 7 |
-| continuation | only 10/40 bins have trades (price) | 6 |
-| short_term_fade | only 10/40 bins have trades (price) | 6 |
-| extension | only 10/40 bins have trades (price) | 6 |
+| buy_juice | fewer than two non-stale blocks | 85 |
+| continuation | only 9/40 bins have trades (price) | 20 |
+| short_term_fade | only 9/40 bins have trades (price) | 20 |
+| extension | only 9/40 bins have trades (price) | 20 |
+| exhaustion | only 9/40 bins have trades (price) | 20 |
+| continuation | 3 priced bins in last 24m (need >= 4) | 12 |
+| continuation | only 10/40 bins have trades (price) | 12 |
+| short_term_fade | only 10/40 bins have trades (price) | 12 |
+| extension | only 10/40 bins have trades (price) | 12 |
+| exhaustion | only 10/40 bins have trades (price) | 12 |
+| continuation | only 6/40 bins have trades (price) | 10 |
+| short_term_fade | only 6/40 bins have trades (price) | 10 |
+| extension | only 6/40 bins have trades (price) | 10 |
+| exhaustion | only 6/40 bins have trades (price) | 10 |
+| continuation | 2 priced bins in last 24m (need >= 4) | 9 |
+| continuation | 1 priced bins in last 24m (need >= 4) | 9 |
+| continuation | only 3/40 bins have trades (price) | 9 |
+| short_term_fade | only 3/40 bins have trades (price) | 9 |
+| extension | only 3/40 bins have trades (price) | 9 |
+| exhaustion | only 3/40 bins have trades (price) | 9 |
+| continuation | only 5/40 bins have trades (price) | 8 |
+| short_term_fade | only 5/40 bins have trades (price) | 8 |
+| extension | only 5/40 bins have trades (price) | 8 |
+| exhaustion | only 5/40 bins have trades (price) | 8 |
+| continuation | only 7/40 bins have trades (price) | 6 |
 
 UNRESOLVED is never treated as positive or trusted. The 2-minute price observations (`price_obs`) started with this deployment, so Wake and Current Heat need 40 minutes of them before they can resolve. The 120m trade packet is backfilled 2h from on-chain logs when an epoch opens.
 
 ## Leaderboards
 
-**Hot now (HOT, ranked by H):** MEME (0.33), USUAL (0.01), LEAN (0.00)
+**Hot now (HOT, ranked by H):** STRK (0.46), QNT (0.19), QANX (0.05), KURO (0.00)
 
-**Worth buying (HOT/COOLING, no derivatives caution, by Continuation):** USUAL (0.64), MEME (0.60), LEAN (—)
+**Worth buying (HOT/COOLING, no derivatives caution, by Continuation):** QNT (0.38), STRK (0.33), QANX (0.00), KURO (0.00)
 
 **Best this year**
 
 | # | By 1-year return | 1y | By YTD | YTD |
 |---|---|---|---|---|
-| 1 | ASTEROID | +8408.4% | ASTEROID | +8731.1% |
-| 2 | DODO | +70.4% | ADI | +444.9% |
-| 3 | NEAR | +67.8% | DODO | +99.5% |
-| 4 | QNT | +28.8% | NEAR | +86.3% |
-| 5 | MORPHO | +5.6% | QNT | +67.6% |
-| 6 | RLB | -4.2% | MORPHO | +18.6% |
-| 7 | BEAM | -6.6% | INJ | +18.4% |
-| 8 | TRX | -9.3% | BEAM | +12.6% |
-| 9 | INJ | -9.9% | SHFL | +8.2% |
-| 10 | XAUt | -10.6% | M87 | -4.6% |
-| 11 | PAXG | -10.7% | NPC | -7.0% |
-| 12 | SHFL | -18.3% | TRX | -8.7% |
-| 13 | SKY | -18.8% | XAUt | -13.3% |
-| 14 | HEZ | -20.3% | PAXG | -13.3% |
-| 15 | M87 | -22.1% | RNDR | -16.7% |
-| 16 | UNI | -30.7% | RLB | -17.8% |
-| 17 | NPC | -31.6% | HEZ | -18.2% |
-| 18 | RNDR | -33.1% | SKY | -26.7% |
-| 19 | Yee | -34.1% | PEPE | -30.9% |
-| 20 | QANX | -34.4% | LEAN | -31.7% |
-| 21 | PEPE | -36.2% | QANX | -32.0% |
-| 22 | KISHU | -37.8% | UNI | -32.6% |
-| 23 | OHM | -38.1% | wTAO | -33.6% |
-| 24 | GNO | -42.3% | AIOZ | -34.0% |
-| 25 | PNDC | -44.5% | KISHU | -34.9% |
+| 1 | ASTEROID | +7905.0% | ASTEROID | +8208.6% |
+| 2 | NEAR | +54.1% | ADI | +448.4% |
+| 3 | QNT | +22.2% | NEAR | +71.1% |
+| 4 | MORPHO | -1.0% | QNT | +59.1% |
+| 5 | RLB | -6.0% | LEAN | +32.6% |
+| 6 | SATOSHI | -8.5% | MORPHO | +11.2% |
+| 7 | TRX | -9.7% | INJ | +10.4% |
+| 8 | XAUt | -10.7% | SHFL | +7.7% |
+| 9 | PAXG | -11.0% | BEAM | +6.2% |
+| 10 | BEAM | -11.9% | M87 | -7.9% |
+| 11 | INJ | -16.0% | TRX | -9.1% |
+| 12 | SHFL | -18.6% | SATOSHI | -11.7% |
+| 13 | SKY | -20.3% | XAUt | -13.3% |
+| 14 | HEZ | -21.3% | PAXG | -13.5% |
+| 15 | M87 | -24.8% | NPC | -13.8% |
+| 16 | QANX | -28.7% | SPK | -14.4% |
+| 17 | SPK | -30.9% | HEZ | -19.3% |
+| 18 | UNI | -34.3% | RLB | -19.4% |
+| 19 | NPC | -36.6% | RNDR | -22.9% |
+| 20 | PEPE | -38.1% | QANX | -26.1% |
+| 21 | RNDR | -38.1% | SKY | -28.0% |
+| 22 | KISHU | -38.9% | PEPE | -33.0% |
+| 23 | Yee | -39.5% | KISHU | -36.1% |
+| 24 | OHM | -40.3% | UNI | -36.1% |
+| 25 | GNO | -46.1% | wTAO | -37.1% |
 
 ## Track record
 
-`verdict_history` has 2199 label changes, each with the price at the call and the full readings. The scorer fills the price 1h, 6h and 24h later from `price_obs`. Hits: a HOT or HOT_STRETCHED call is a hit if the price rose, a COOLING or COOLED call is a hit if it fell.
+`verdict_history` has 3100 label changes, each with the price at the call and the full readings. The scorer fills the price 1h, 6h and 24h later from `price_obs`. Hits: a HOT or HOT_STRETCHED call is a hit if the price rose, a COOLING or COOLED call is a hit if it fell.
 
 | Label | Calls | 1h scored / hit rate | 6h | 24h |
 |---|---|---|---|---|
-| HOT | 304 | 290 / +49.7% | 135 / +54.1% | 0 / — |
-| HOT_STRETCHED | 3 | 1 / +100.0% | 1 / +100.0% | 0 / — |
-| COOLING | 3 | 3 / +100.0% | 1 / +100.0% | 0 / — |
-| COOLED | 86 | 78 / +69.2% | 68 / +39.7% | 0 / — |
+| HOT | 359 | 346 / +45.7% | 229 / +36.7% | 0 / — |
+| HOT_STRETCHED | 11 | 11 / +54.5% | 1 / +100.0% | 0 / — |
+| COOLING | 7 | 7 / +71.4% | 2 / +100.0% | 0 / — |
+| COOLED | 132 | 108 / +75.0% | 74 / +44.6% | 0 / — |
 
 This is a stub until calls age past 1h, 6h and 24h.
 
 ## Ingestion, gaps and errors
 
-- 39,604 swaps and 1,059 LP events in total. 148 open epochs, and 43,520 price observations.
-- Swap source mix (last 2h): rpc:blockpi 1,299, rpc:publicnode 3,794, rpc:tenderly 838
+- 52,748 swaps and 1,274 LP events in total. 151 open epochs, and 55,113 price observations.
+- Swap source mix (last 2h): rpc:publicnode 5,064, rpc:tenderly 4,959
 - Gaps: 0 recorded, 0 open.
 - Errors logged: 0. Most recent:
 
@@ -384,6 +388,7 @@ The VPS runs one process, `src/run.py`, inside tmux session `eth-trading`. A she
 - **OI history** exists only from our own 5-minute polls, so the 24h OI direction stays UNRESOLVED until 24h of polls exist.
 - **The pot job** blocks the 2-minute cycle for about 4 minutes once an hour (single process, shared budgets). No data is lost, because the cursors catch up on the next cycle.
 - **Uniswap API quotes.** There's no Uniswap API key, so every action is `null` with the reason stated. Thin-pool sizes come from keyless on-chain quoter contracts instead.
+- **Pools read.** The trade-based readings merge swaps from every active approved pool of the token with at least 5% of 24h volume. Hooked or unverified v4 pools are excluded. The main (deepest verified) pool alone drives liquidity, sizing, trust, the action and the price observations. Each verdict lists `main_pool` and `pools_read` with their 24h volume shares.
 - **Trust.** Trust is security + pool authority + pool stability, and pool size isn't part of it. Only a security FAIL makes a verdict UNTRUSTED. Pending security keeps the verdict, with `security: "pending"` and the reason suffix "security check pending". A main-pool change within 24h is UNTRUSTED only if the new pool is shallower or unverified. A move to a deeper verified pool keeps the verdict with a note, and so does a move where only the old pool's depth is unknown.
 - **Security fallback.** GoPlus omits honeypot and sell tax for most proxy contracts. honeypot.is fills them; a token it can't simulate stays pending and is retried every 50 minutes.
 

@@ -101,7 +101,7 @@ def canonical_trades(swaps):
     """swaps: rows ordered by block/log with side, token_amount, usd_value, exec_price_usd, block_ts, tx_hash, origin."""
     by = {}
     for s in swaps:
-        k = s["tx_hash"]
+        k = (s["tx_hash"], s.get("pool"))     # per pool: an arb across two read pools stays a buy + a sell, not a net 0
         sign = 1 if s["side"] == "buy" else -1
         t = by.setdefault(k, dict(ts=s["block_ts"], block=s["block"], net_tok=0.0, net_usd=0.0, price=None, origin=s["origin"]))
         t["net_tok"] += sign * s["token_amount"]
@@ -450,17 +450,22 @@ def liquidity_deep(M, L, v30, lp_events, now):
 
 
 # ---------------- orchestration ----------------
-def compute(conn, ep, now, M):
-    """All readings for one epoch. ep = pool_epochs row (dict)."""
+def compute(conn, ep, now, M, extra_pools=()):
+    """All readings for one epoch. ep = pool_epochs row (dict) = the main pool (liquidity, observations, LP events).
+    extra_pools: the token's other read pools (>= 5% of 24h volume, backfilled); their swaps are merged with the main
+    pool's into one USD trade stream: the union of each pool's canonical trades (one per tx per pool)."""
     since = now - NBINS * BIN_S
+    xp = [p for p in extra_pools if p != ep["pool"]]
+    where = "(epoch_id=?" + (" OR pool IN (%s)" % ",".join("?" * len(xp)) if xp else "") + ")"
+    cols = "block, block_ts, tx_hash, log_index, pool, side, token_amount, usd_value, exec_price_usd, origin"
     sw = [dict(r) for r in conn.execute(
-        """SELECT block, block_ts, tx_hash, log_index, side, token_amount, usd_value, exec_price_usd, origin FROM swaps
-           WHERE epoch_id=? AND block_ts >= ? ORDER BY block, log_index""", (ep["epoch_id"], since - 3600))]
+        f"SELECT {cols} FROM swaps WHERE {where} AND block_ts >= ? ORDER BY block, log_index",
+        (ep["epoch_id"], *xp, since - 3600))]
     trades_all = canonical_trades(sw)
     trades = [t for t in trades_all if t["ts"] >= since]
+    main_all = canonical_trades([s for s in sw if s["pool"] == ep["pool"]])
     bt = [dict(r) for r in conn.execute(
-        """SELECT block, block_ts, tx_hash, log_index, side, token_amount, usd_value, exec_price_usd, origin FROM swaps
-           WHERE epoch_id=? ORDER BY block DESC, log_index DESC LIMIT 1500""", (ep["epoch_id"],))][::-1]
+        f"SELECT {cols} FROM swaps WHERE {where} ORDER BY block DESC, log_index DESC LIMIT 1500", (ep["epoch_id"], *xp))][::-1]
     bj_trades = canonical_trades(bt)
     obs = [dict(r) for r in conn.execute("SELECT obs_ts, price_usd, liq_usd FROM price_obs WHERE epoch_id=? AND obs_ts >= ? ORDER BY obs_ts",
                                          (ep["epoch_id"], now - 3 * 3600))]
@@ -471,7 +476,8 @@ def compute(conn, ep, now, M):
     bins = make_bins(trades, now)
     cleaned = hampel([b["price"] for b in bins])
     priced = sum(1 for p in cleaned if p)
-    out = {"_meta": dict(trades_120m=len(trades), priced_bins=priced, coverage_ok=coverage_ok, L=L, M=M,
+    out = {"_meta": dict(trades_120m=len(trades), trades_120m_main=sum(1 for t in main_all if t["ts"] >= since),
+                         pools_read=1 + len(xp), priced_bins=priced, coverage_ok=coverage_ok, L=L, M=M,
                          obs_40m=sum(1 for o in obs if o["obs_ts"] >= now - 2400))}
     out["wake"] = wake(obs, now)
     out["current_heat"] = {k: out["wake"].get(k) for k in ("status", "value", "S", "C", "R", "why")}
@@ -491,6 +497,6 @@ def compute(conn, ep, now, M):
     out["buy_juice"] = buy_juice(bj_trades, M, L, now)
     lp = [dict(r) for r in conn.execute("SELECT kind, usd_value, block_ts FROM lp_events WHERE epoch_id=? AND block_ts >= ?",
                                         (ep["epoch_id"], now - 1800))]
-    v30 = sum(t["usd"] for t in trades_all if t["ts"] >= now - 1800)
+    v30 = sum(t["usd"] for t in main_all if t["ts"] >= now - 1800)       # Liquidity Deep Check: main pool's own flow vs its depth
     out["liquidity_deep_check"] = liquidity_deep(M, L, v30, lp, now)
     return out

@@ -3,7 +3,7 @@ Writes out/verdicts.json and out/leaderboards.json, logs every label change to v
 import json, logging, math, os, statistics, time
 from datetime import datetime, timezone
 from common import ROOT, kv_get, now_iso, record_error
-import readings, sizing, v4
+import readings, readpools, sizing, v4
 
 log = logging.getLogger("signals")
 OUT = os.path.join(ROOT, "out")
@@ -285,9 +285,11 @@ def run(conn):
     for row in rows:
         ep = dict(row)
         t, sym = ep["token"], ep["symbol"]
+        pools_read = []
         try:
             M, M_ts = market_cap(conn, t)
-            r = readings.compute(conn, ep, now, M)
+            ready, pools_read = readpools.for_main(conn, ep, now)
+            r = readings.compute(conn, ep, now, M, [p["pool"] for p in ready])
         except Exception as e:
             record_error(conn, "signals", "readings", f"{sym} {t}: {e!r}")
             r = {"_meta": {}}
@@ -334,6 +336,8 @@ def run(conn):
                        "pool_epoch_note": epoch_note}
         rd["thin_pool"] = thin or {"thin": False, "liquidity_usd": Lt}
         rd["pool"] = {"pool": ep["pool"], "venue": ep["protocol"], "quote": ep["quote_symbol"], "epoch_id": ep["epoch_id"]}
+        rd["main_pool"] = dict(rd["pool"], liquidity_usd=L, used_for="liquidity, sizing, trust, action")
+        rd["pools_read"] = pools_read
         rd["price_usd"] = price
         rd["market_cap"] = {"value": M, "source": "gmgn", "observed_at": iso(M_ts) if M_ts else None}
         rd["year"] = {k: (perf.get(t) or {}).get(k) for k in ("r7d", "r30d", "r90d", "r1y", "ytd")}

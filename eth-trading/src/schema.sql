@@ -195,3 +195,13 @@ CREATE INDEX IF NOT EXISTS v4_pools_c1 ON v4_pools(currency1);
 CREATE TABLE IF NOT EXISTS v4_tickmaps (
   pool_id TEXT PRIMARY KEY, block INTEGER NOT NULL, ticks TEXT NOT NULL, source TEXT NOT NULL, ts TEXT NOT NULL
 );
+
+-- Extra pools whose swaps feed the readings (the main pool stays pool_epochs; it alone drives liquidity, sizing,
+-- trust and the action). One row per (pool, stint); swap cursors use stream "swap:<epoch_id>".
+CREATE TABLE IF NOT EXISTS read_pools (
+  epoch_id TEXT PRIMARY KEY, token TEXT NOT NULL, symbol TEXT, pool TEXT NOT NULL, protocol TEXT NOT NULL, venue TEXT,
+  token_is0 INTEGER NOT NULL, quote_token TEXT NOT NULL, token_decimals INTEGER, quote_decimals INTEGER,
+  main_epoch_id TEXT NOT NULL, share24 REAL, vol24_usd REAL, start_ts INTEGER NOT NULL, end_ts INTEGER, end_reason TEXT,
+  source TEXT NOT NULL, ts TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS read_pools_main ON read_pools(main_epoch_id, end_ts);
