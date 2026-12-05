@@ -84,15 +84,90 @@ const poolEvmAddr = async cid => {
 // NOTE: the deployed SaucerSwap QuoterV2 (0.0.3949424) serves quoteExactInput under
 // selector 0xcdca1753 (NOT the stock Uniswap-V3 0x47985147) — verified against the
 // SaucerSwap quickstart, whose live calldata returns an amountOut.
-const quoteExactInput = async (baseEvm, fee, outEvm, amountInRaw, tries = 4) => {
-  const path = baseEvm.slice(2) + (fee * 100).toString(16).padStart(6, '0') + outEvm.slice(2); // fee in the path is in hundredths of a bip (30 bps -> 3000 -> 0x000BB8)
-  const data = '0x' + 'cdca1753'
-    + '0000000000000000000000000000000000000000000000000000000000000040'
-    + BigInt(amountInRaw).toString(16).padStart(64, '0')
+const quoteExactInput = async (baseEvm, fee, outEvm, amountInRaw, tries = 4, selectedPoolId = null) => {
+  const whbar = evm(WHBAR_TOKEN).toLowerCase();
+  const inAddr = baseEvm.toLowerCase() === '0x' + '0'.repeat(40) ? whbar : baseEvm.toLowerCase();
+  const outAddr = outEvm.toLowerCase();
+  const feeUnits = Number(fee) * 100; // bps -> hundredths of a bip, encoded as exactly 3 bytes
+  if (!Number.isInteger(feeUnits) || feeUnits < 0 || feeUnits > 0xffffff) throw new Error('invalid V2 fee');
+  const amount = BigInt(amountInRaw);
+  if (amount <= 0n) throw new Error('quote amount must be positive');
+  const path = inAddr.slice(2) + feeUnits.toString(16).padStart(6, '0') + outAddr.slice(2);
+  const data = '0xcdca1753'
+    + (64n).toString(16).padStart(64, '0')
+    + amount.toString(16).padStart(64, '0')
     + (path.length / 2).toString(16).padStart(64, '0')
-    + path.padEnd(Math.ceil(path.length / 64) * 64, '0'); // pad path (86 hex chars / 43 bytes) to 2 full 32-byte words (128 hex)
-  const w = words(await mirrorCall(evm(V2_QUOTER), data, tries));
-  return { amountOut: w[0], gasEstimate: w[3] !== undefined ? w[3] : null };
+    + path.padEnd(Math.ceil(path.length / 64) * 64, '0');
+  const read = async (to, calldata) => {
+    const response = await fetch(`${MIRROR}/contracts/call`, {
+      method: 'POST', headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ block: 'latest', to, data: calldata, estimate: false }),
+      signal: AbortSignal.timeout(20000),
+    });
+    const body = await response.json().catch(() => null);
+    if (!response.ok || !body?.result || body.result === '0x')
+      throw new Error(body?._status?.messages?.[0]?.detail || `Mirror Node HTTP ${response.status}`);
+    return words(body.result);
+  };
+  const knownHbarPools = {
+    [evm('0.0.731861').toLowerCase()]: '0.0.3951117',  // SAUCE/HBAR V2
+    [evm('0.0.3716059').toLowerCase()]: '0.0.5328590', // HBAR/DOVU V2
+    [evm('0.0.7893707').toLowerCase()]: '0.0.9774462', // HBAR/gib V2
+  };
+  const poolId = selectedPoolId || (inAddr === whbar ? knownHbarPools[outAddr] : null);
+  let quoterError = null;
+  if (poolId !== '0.0.1461945') {
+    try {
+      const result = await read(evm(V2_QUOTER), data);
+      if (result[0] <= 0n) throw new Error('QuoterV2 returned zero');
+      return { amountOut: result[0], gasEstimate: result[3] ?? null,
+        method: 'QuoterV2 quoteExactInput (Mirror Node, estimate=false)', approximation: null };
+    } catch (error) { quoterError = error; }
+  }
+  if (!poolId) throw quoterError || new Error('no pool available for quote fallback');
+  const poolAddr = await poolEvmAddr(poolId);
+  const token0 = '0x' + (await read(poolAddr, '0x0dfe1681'))[0].toString(16).padStart(40, '0');
+  const token1 = '0x' + (await read(poolAddr, '0xd21220a7'))[0].toString(16).padStart(40, '0');
+  if (![token0, token1].includes(inAddr) || ![token0, token1].includes(outAddr) || inAddr === outAddr)
+    throw new Error(`quote tokens do not match pool ${poolId}`);
+  const zeroForOne = inAddr === token0;
+  if (poolId === '0.0.1461945') {
+    const [reserve0, reserve1] = await read(poolAddr, '0x0902f1ac');
+    const reserveIn = zeroForOne ? reserve0 : reserve1;
+    const reserveOut = zeroForOne ? reserve1 : reserve0;
+    const effective = amount * BigInt(1000000 - feeUnits);
+    const amountOut = effective * reserveOut / (reserveIn * 1000000n + effective);
+    return { amountOut, gasEstimate: null, method: 'V1 constant-product reserves',
+      approximation: 'reserve-snapshot estimate; pool can move before execution' };
+  }
+  const [sqrt, tick] = await read(poolAddr, '0x3850c7bd');
+  const liquidity = (await read(poolAddr, '0x1a686502'))[0];
+  const poolFee = Number((await read(poolAddr, '0xddca3f43'))[0]);
+  if (poolFee !== feeUnits || !sqrt || !liquidity) throw new Error(`invalid live pool state for ${poolId}`);
+  const Q96 = 1n << 96n;
+  const effective = amount * BigInt(1000000 - feeUnits) / 1000000n;
+  let nextSqrt, amountOut;
+  if (zeroForOne) {
+    const numerator = liquidity * Q96 * sqrt;
+    const denominator = liquidity * Q96 + effective * sqrt;
+    nextSqrt = (numerator + denominator - 1n) / denominator;
+    amountOut = liquidity * (sqrt - nextSqrt) / Q96;
+  } else {
+    nextSqrt = sqrt + effective * Q96 / liquidity;
+    amountOut = liquidity * Q96 * (nextSqrt - sqrt) / (nextSqrt * sqrt);
+  }
+  let crossing = 'tick crossing unknown';
+  try {
+    const spacing = Number((await read(poolAddr, '0xd0c93a7c'))[0]);
+    const signedTick = int24(tick);
+    const boundary = zeroForOne ? Math.floor(signedTick / spacing) * spacing
+      : (Math.floor(signedTick / spacing) + 1) * spacing;
+    const nextTick = 2 * Math.log(Number(nextSqrt) / Number(Q96)) / Math.log(1.0001);
+    crossing = (zeroForOne ? nextTick <= boundary : nextTick >= boundary)
+      ? 'crosses a tick boundary; actual output may differ' : 'stays inside the current tick';
+  } catch (_) { /* The quote remains an approximation if tickSpacing is unavailable. */ }
+  return { amountOut, gasEstimate: null, method: 'V2 slot0 + active liquidity (single-tick approximation)',
+    approximation: `${crossing}; QuoterV2 unavailable: ${quoterError?.message || 'unknown error'}` };
 };
 
 // ---- helpers ----
@@ -149,7 +224,8 @@ async function lpAction(pool, route, ctx, quoteFailures) {
   const selected = route.readings?.strategy?.selected || 'full-range';
   const feeTierPct = r2(pool.feeBps / 100);
   const venue = version === 'v1' ? 'SaucerSwap V1' : 'SaucerSwap V2';
-  const poolLiq = route.readings?.currentLiquidity?.liquidityUsd ?? pool.liquidityUsd;
+  const poolLiq = route.readings?.currentLiquidity?.status === 'LIVE_BALANCES_SNAPSHOT_PRICES'
+    ? route.readings.currentLiquidity.liquidityUsd : null;
   const maxDeposit = poolLiq > 0 ? r2(poolLiq * 0.10) : null;
   const tokens = { [pool.tokenA.symbol]: pool.tokenA.id, [pool.tokenB.symbol]: pool.tokenB.id };
 
@@ -160,7 +236,7 @@ async function lpAction(pool, route, ctx, quoteFailures) {
       const pAddr = await poolEvmAddr(pool.contractId);
       const [slotRes, spacingRes, t0w, t1w] = [
         await mirrorCall(pAddr, '0x3850c7bd'), // slot0()
-        await mirrorCall(pAddr, '0xdfe75033'), // tickSpacing()
+        await mirrorCall(pAddr, '0xd0c93a7c'), // tickSpacing()
         await mirrorCall(pAddr, '0x0dfe1681'), // token0()
         await mirrorCall(pAddr, '0xd21220a7'), // token1()
       ];
@@ -174,7 +250,7 @@ async function lpAction(pool, route, ctx, quoteFailures) {
       if (idA < idB) { tokEvm[pool.tokenA.symbol] = t0Addr; tokEvm[pool.tokenB.symbol] = t1Addr; }
       else { tokEvm[pool.tokenA.symbol] = t1Addr; tokEvm[pool.tokenB.symbol] = t0Addr; }
       priceAB = v2PriceAB(pool, slot);
-      priceSource = 'live slot0 (Mirror Node)';
+      priceSource = 'live slot0 ratio (Mirror Node), valued at backfill USD prices';
     } catch (e) {
       priceAB = pool.tokenA.priceUsd / pool.tokenB.priceUsd;
       priceSource = `backfill USD price (slot0 unavailable: ${e.message})`;
@@ -201,7 +277,8 @@ async function lpAction(pool, route, ctx, quoteFailures) {
       const outHuman = Number(q.amountOut) / 10 ** bal.otherDec;
       const inHuman = amountInRaw / 10 ** bal.baseDec;
       swapQuote = {
-        status: 'LIVE', quoter: V2_QUOTER, direction: `${bal.base} -> ${bal.other}`, method: 'quoteExactInput (read-only eth_call, no gas)',
+        status: 'LIVE', quoter: V2_QUOTER, direction: `${bal.base} -> ${bal.other}`, method: q.method,
+        approximation: q.approximation,
         quote: {
           feePct: feeTierPct,
           amountIn: r4(inHuman), amountInUsd: r2(inHuman * bal.baseObj.priceUsd),

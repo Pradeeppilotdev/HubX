@@ -121,19 +121,19 @@ function rewardForPool(id, liquidityUsd, rewards, prices) {
   }
   const days = (Date.parse(rewards.end) - Date.parse(rewards.start)) / 86400000;
   if (!(liquidityUsd > 0 && days > 0)) return { status: PENDING, aprPct: null, reason: 'Missing liquidity or epoch duration' };
-  return { status: 'LIVE_ESTIMATE', epoch: rewards.epoch, allocations, epochRewardUsd: round(usd), aprPct: round(usd / liquidityUsd * 100 * 365 / days), note: 'Projected current epoch allocation over snapshot TVL; position eligibility and payout unverified' };
+  return { status: 'LIVE_ESTIMATE', epoch: rewards.epoch, allocations, epochRewardUsd: round(usd), aprPct: round(usd / liquidityUsd * 100 * 365 / days), note: 'Projected current epoch allocation over live pool balances valued at backfill snapshot prices; position eligibility and payout unverified' };
 }
 function rewardFromInput(id, liquidityUsd, source) {
   if (!source) return null;
   const rows = Array.isArray(source) ? source : Array.isArray(source.pools) ? source.pools : Array.isArray(source.allocations) ? source.allocations : null;
   const entry = rows?.find(r => r.contractId === id || r.poolContractId === id) ?? source[id];
   if (!entry || typeof entry !== 'object') return null;
-  const apr = finite(entry.aprPct) ?? finite(entry.rewardAprPct);
-  if (apr !== null) return { status: 'INPUT_ESTIMATE', aprPct: round(apr), source: 'Backfill rewards section' };
   const value = finite(entry.allocationUsd) ?? finite(entry.rewardUsd) ?? finite(entry.valueUsd);
   const days = finite(entry.epochDays) ?? finite(source.epochDays);
   if (value !== null && days > 0 && liquidityUsd > 0) return { status: 'INPUT_ESTIMATE', aprPct: round(value / liquidityUsd * 100 * 365 / days), allocationUsd: round(value), epochDays: days, source: 'Backfill rewards section' };
-  return { status: PENDING, aprPct: null, reason: 'Backfill rewards entry lacks APR or allocation value and epoch duration' };
+  if (finite(entry.aprPct) !== null || finite(entry.rewardAprPct) !== null)
+    return { status: PENDING, aprPct: null, reason: 'Backfill APR lacks an allocation value and epoch duration to recompute against live pool TVL' };
+  return { status: PENDING, aprPct: null, reason: 'Backfill rewards entry lacks an allocation value and epoch duration' };
 }
 function swapPrice(event, pool) {
   const a = Math.abs(Number(event.deltaA)) / 10 ** pool.tokenA.decimals;
@@ -201,16 +201,20 @@ function poolWindow(pool, report, days, end, rewards) {
 function poolRoute(pool, data, rewards, prices, end, risks, liquidity) {
   const id = `lp-${pool.contractId}`;
   const asset = `${pool.tokenA.symbol}/${pool.tokenB.symbol}`;
-  const allocation = rewardFromInput(pool.contractId, pool.liquidityUsd, data.rewards) ?? rewardForPool(pool.contractId, pool.liquidityUsd, rewards, prices);
-  const w30 = poolWindow(pool, data.reports?.last30Days, 30, end, allocation);
-  const w60 = poolWindow(pool, data.reports?.last60Days, 60, end, allocation);
+  // The backfill's liquidityUsd was calculated from SaucerSwap REST amountA/amountB.
+  // Use live Mirror Node pool balances for every TVL denominator; fail closed if unavailable.
+  const liveLiquidityUsd = liquidity?.status === 'LIVE_BALANCES_SNAPSHOT_PRICES' ? finite(liquidity.liquidityUsd) : null;
+  const scoredPool = { ...pool, liquidityUsd: liveLiquidityUsd };
+  const allocation = rewardFromInput(pool.contractId, liveLiquidityUsd, data.rewards) ?? rewardForPool(pool.contractId, liveLiquidityUsd, rewards, prices);
+  const w30 = poolWindow(scoredPool, data.reports?.last30Days, 30, end, allocation);
+  const w60 = poolWindow(scoredPool, data.reports?.last60Days, 60, end, allocation);
   const swaps7 = pool.events.filter(e => e.type === 'swap' && Number(e.timestamp) >= end - 7 * 86400 && Number(e.timestamp) < end);
   const volume7 = swaps7.some(e => finite(e.volumeUsd) === null) ? null : swaps7.reduce((sum, e) => sum + e.volumeUsd, 0);
-  const fee7 = pool.liquidityUsd > 0 && volume7 !== null ? volume7 * pool.feeBps / 10000 * 5 / 6 / pool.liquidityUsd * 100 : null;
+  const fee7 = liveLiquidityUsd > 0 && volume7 !== null ? volume7 * pool.feeBps / 10000 * 5 / 6 / liveLiquidityUsd * 100 : null;
   const fee30Weekly = w30.feeYieldPct === null ? null : w30.feeYieldPct * 7 / 30;
   const trendRatio = fee7 !== null && fee30Weekly > 0 ? fee7 / fee30Weekly : null;
-  const lp24h = flow(pool, pool.events, end - 86400);
-  const lp7d = flow(pool, pool.events, end - 7 * 86400);
+  const lp24h = flow(scoredPool, pool.events, end - 86400);
+  const lp7d = flow(scoredPool, pool.events, end - 7 * 86400);
   const depeg = Object.fromEntries([pool.tokenA, pool.tokenB].filter(t => STABLECOIN_IDS.has(t.id)).map(t => [t.symbol, pegReading(t)]));
   const blockedPeg = Object.entries(depeg).filter(([, r]) => r.status === 'BLOCK');
   const unresolvedPeg = Object.entries(depeg).filter(([, r]) => r.status === 'UNRESOLVED');
@@ -230,8 +234,8 @@ function poolRoute(pool, data, rewards, prices, end, risks, liquidity) {
     w30.managedRange?.recenters > 0 && fullApr !== null && managedApr !== null ? `Full range is the verified choice; managed proxy does not clear the ${MANAGED_WIN_MARGIN_PCT}pp margin on both windows` :
     'Full range is the better verified choice on available data';
   const swapFeesRoundTripPct = round(pool.feeBps / 100); // One pool-tier swap each way, if required.
-  const readings = { status: ['LIVE_ESTIMATE', 'LIVE_ZERO', 'INPUT_ESTIMATE'].includes(allocation.status) ? 'PARTIAL' : PENDING, poolId: pool.contractId, version: pool.version,
-    feeTierPct: round(pool.feeBps / 100), liquidityUsd: round(pool.liquidityUsd), currentLiquidity: liquidity, tokenTrust: trusted === null ? 'UNRESOLVED' : trusted ? 'TRUSTED' : 'UNTRUSTED',
+  const readings = { status: liveLiquidityUsd > 0 && ['LIVE_ESTIMATE', 'LIVE_ZERO', 'INPUT_ESTIMATE'].includes(allocation.status) ? 'PARTIAL' : PENDING, poolId: pool.contractId, version: pool.version,
+    feeTierPct: round(pool.feeBps / 100), liquidityUsd: round(liveLiquidityUsd), backfillLiquidityUsd: round(pool.liquidityUsd), currentLiquidity: liquidity, tokenTrust: trusted === null ? 'UNRESOLVED' : trusted ? 'TRUSTED' : 'UNTRUSTED',
     tokenRisks: { [pool.tokenA.symbol]: risks[pool.tokenA.symbol], [pool.tokenB.symbol]: risks[pool.tokenB.symbol] }, depeg,
     strategy: { selected, reason: strategyReason, fullRangeNetAprPct: fullApr, managedRangeNetProxyAprPct: managedApr },
     reward: allocation, windows: { d30: w30, d60: w60 }, feeTrend: { feeYield7dPct: round(fee7), feeYield30dWeeklyPct: round(fee30Weekly), ratio: round(trendRatio) },
@@ -309,7 +313,7 @@ function report(routes, input, live, stader, risks, native, hasInputRewards) {
     '- [DefiLlama Hedera Stader adapter](https://github.com/DefiLlama/dimension-adapters/blob/master/fees/stader.ts)',
     '- [Bonzo published treasury and reward accounts](https://docs.bonzo.finance/hub/transparency/accounts-and-contracts)',
     '- Local input: the supplied market-backfill JSON; route mechanics and static rates: Hedera_Yield_Routes_Research.md.', '');
-  lines.push('## Method', '', 'LP fees use volume × fee tier × 5/6 ÷ snapshot liquidity. Full-range IL uses the first and last 10 swap-price medians. The V2 managed range starts at ±20%; it recenters when a swap reaches ±16%, charges one pool-tier swap fee on half the position, and earns fees only on observed in-range swaps. Rewards use the current LARI epoch only. No transactions or wallet calls are made.', '');
+  lines.push('## Method', '', 'LP fees and LARI APR use live Mirror Node pool balances valued at backfill snapshot prices as the TVL denominator; the REST-derived backfill liquidity is shown for comparison only. Full-range IL uses the first and last 10 swap-price medians. The V2 managed range starts at ±20%; it recenters when a swap reaches ±16%, charges one pool-tier swap fee on half the position, and earns fees only on observed in-range swaps. Rewards use the current LARI epoch only. No transactions or wallet calls are made.', '');
   return lines.join('\n');
 }
 
