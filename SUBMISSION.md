@@ -14,7 +14,7 @@ Paste-ready text for the submission form. Update the bracketed fields at submit 
 
 - **Hedera — Most Profitable Agent ($7k):** the desk sells verdicts over x402 and books every sale, purchase, inference cost, and trade to a public HCS ledger (testnet topic `0.0.11740064`, mirrored live on the desk page). The trader agent pays for its own inputs (verdicts, Rhizo inference) over the same rail.
 - **Hedera — Smartest DeFi Agent ($7k):** the trader agent decides from 60-day evidence (fees, IL, LARI rewards, token trust, depeg, oracle divergence) vs native staking, executes guarded SaucerSwap testnet swaps on SUPPLY/TOP_PICK, and refuses AVOID/oracle-blocked/BONZO-style pools — every outcome logged to HCS.
-- **ENS — Best Integration of AI Agents with ENSv2 ($5k):** [Name registered: `____.eth` — records: agent-context, agent-endpoint[web/mcp/a2a], payment-preference, ENSIP-25 link to ERC-8004 agentId 319. Update fields once registered.]
+- **ENS — Best Integration of AI Agents with ENSv2 ($5k):** `hubxdesk.eth` registered on Sepolia and resolving via the Universal Resolver, with agent-context, agent-endpoint[web/mcp/a2a], payment-preferences, and the ENSIP-25 `agent-registration[...][319]` link to our ERC-8004 identity — all 8 records read back on-chain. The ERC-8004 file names the ENS name back, and the desk agent card carries it.
 
 ## Short description (~50 words)
 
@@ -28,7 +28,7 @@ HubX sells evidence-backed SaucerSwap pool verdicts to agents for 0.01 USDC via 
 
 **The agent loop.** The trader agent pays 0.01 USDC for a verdict via x402, optionally buys a model rationale (Rhizo, 0.003 USDC), then a deterministic guardrail decides: only TOP_PICK/SUPPLY trade, size ≤ min(2 HBAR, 10% treasury), stale verdicts and oracle BLOCKs refuse. Executions and refusals are real testnet swaps / logged rejections. All payments (fee_in/cost_out/trade) are written to HCS topic `0.0.11740064` and aggregated live on the desk page.
 
-**Discoverability & identity.** A2A-style agent card at `/.well-known/agent.json`, MCP server at `/mcp` (free summaries; paid evidence stays on x402 REST), ERC-8004 IdentityRegistry agentId **319** on Hedera testnet, ENS identity [name/records — update at submit].
+**Discoverability & identity.** A2A-style agent card at `/.well-known/agent.json`, MCP server at `/mcp` (free summaries; paid evidence stays on x402 REST), ERC-8004 IdentityRegistry agentId **319** on Hedera testnet, ENS identity `hubxdesk.eth` (Sepolia, records verified on-chain).
 
 **Retry safety.** Settled responses replay per `Idempotency-Key` before the paywall — a buyer retrying after a lost response is never double-charged (Shopper-pattern, verified live).
 
