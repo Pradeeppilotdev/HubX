@@ -129,6 +129,19 @@ The VPS folder isn't a git clone. To commit, copy it into a clone without `.env`
 | v4 PoolId from key | 300/300 |
 | v4 tick-map reserves | the walked in-range liquidity equals `getLiquidity()` for 299/300 pools; the other one is UNRESOLVED |
 
+## Track record (`src/trackrecord.py`, `out/track_record.json`)
+
+- **Episode:** every published verdict change in `verdict_history` (a token's first verdict included) gets a row in `track_record` with the same id.
+- **Reference price:** the main pool's on-chain mid at the call.
+- **Scoring:** 1h, 6h and 24h windows from the stored swaps on that main pool. Trades under $10 are ignored as dust, and trade prices are fee-adjusted towards the mid.
+  - Return = last trade in the window (the pool's mid at the window end if there was no trade).
+  - Max gain / max drawdown = best / worst trade in the window, each against the reference.
+- **Stances:** HOT and HOT_STRETCHED are "buy" (a hit if the price rose); COOLED and UNTRUSTED are "don't buy" (a hit if it fell). Other labels get return stats only.
+- **Baselines:** the same-window average of all other pot tokens, and doing nothing. Edges are stance-signed.
+- **Unscored windows** are kept with a reason and never guessed: still open, main pool changed, open swap gap, or nothing to end the window on.
+- **Schedule:** runs every 10 min from signals and rescores only unfinished episodes. `python3 src/trackrecord.py` forces a run (about 10 s on a full day).
+- **Output:** `out/track_record.json` has counts, hit rates and mean/median returns per label and horizon. It contains no thresholds.
+
 ## Budgets (measured 2026-12-05, pot of 144 plus 4 majors)
 
 | Source | Limit we pace to | Measured use | Daily projection |

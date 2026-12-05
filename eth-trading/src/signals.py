@@ -3,7 +3,7 @@ Writes out/verdicts.json and out/leaderboards.json, logs every label change to v
 import json, logging, math, os, statistics, time
 from datetime import datetime, timezone
 from common import ROOT, kv_get, now_iso, record_error
-import actions, readings, readpools, sizing, uniswap_api, v4
+import actions, readings, readpools, sizing, trackrecord, uniswap_api, v4
 
 log = logging.getLogger("signals")
 OUT = os.path.join(ROOT, "out")
@@ -420,6 +420,11 @@ def run(conn):
                              "by_ytd": [ent(v, v["readings"]["year"]["ytd"]) for v in sorted(yt, key=lambda v: -v["readings"]["year"]["ytd"])[:25]]},
           "track_record": hit_rates(conn)}
     _write(os.path.join(OUT, "leaderboards.json"), lb)
+    try:                                         # live track record (out/track_record.json), every 10 min
+        trackrecord.run(conn, now)
+    except Exception as e:
+        record_error(conn, "signals", "trackrecord", repr(e)[:300])
+        log.warning("track record failed: %r", e)
     log.info("signals: %d verdicts (%s)", len(verdicts),
              ", ".join(f"{k} {sum(1 for v in verdicts if v['label'] == k)}" for k in
                        ("HOT", "HOT_STRETCHED", "COOLING", "COOLED", "WAIT", "UNTRUSTED", "NO_DATA")))
