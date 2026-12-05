@@ -60,7 +60,7 @@ testnet as **agentId 319** in IdentityRegistry
 
 - [x] ERC-8004 registration exists (agentId 319) — ENSIP-25 record ready to set
 - [x] MCP + agent-card endpoints implemented on the desk
-- [ ] Sepolia ETH obtained
-- [ ] Name registered
-- [ ] Records set + verified
-- [ ] Name added to README + submission form
+- [x] Sepolia ETH obtained
+- [x] Name registered: `hubxdesk.eth` (Sepolia, ENSv2)
+- [x] Records set + verified on-chain (8/8 via Universal Resolver, incl. ENSIP-25 agent-registration → ERC-8004 agentId 319)
+- [x] Name added to README + submission form
