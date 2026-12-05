@@ -5,6 +5,7 @@ import argparse
 import datetime as dt
 from decimal import Decimal
 import json
+import math
 import statistics
 import sys
 import time
@@ -16,9 +17,8 @@ ROOT_DEFAULT = Path('/home/ubuntu/hubx')
 MIRROR = 'https://mainnet.mirrornode.hedera.com/api/v1'
 RPC = 'https://mainnet.hashio.io/api'
 SUPRA = '0xD02cc7a670047b6b012556A88e275c685d25e0c9'
-SUPRA_INDEX = {'HBAR': 432, 'USDC': 89,
-               'SAUCE': 425, 'HBARX': 427, 'DOVU': 429}
-SUPRA_HBAR_QUOTED = {'SAUCE', 'HBARX', 'DOVU'}
+SUPRA_INDEX = {'HBAR': 432, 'USDC': 89, 'SAUCE': 425, 'HBARX': 427}
+SUPRA_HBAR_QUOTED = {'SAUCE', 'HBARX'}
 PYTH_IDS = {
     'HBAR': '3728e591097635310e6341af53db8b7ee42da9b3a8d918f9463ce9cca886dfbd',
     'USDC': 'eaa020c61cc479712813461ce153894a96a6c00b21ed0cfc2798d1f9a9e9c94a',
@@ -30,8 +30,12 @@ CHAINLINK = {
     'HBARX': '0xA40687d48DdE2Be4B7c06FF2564E85D06de343b8',
 }
 COINGECKO = {'HBAR': 'hedera-hashgraph', 'USDC': 'usd-coin', 'USDT0': 'usdt0'}
+VOLATILITY_POOLS = {'SAUCE': '0.0.3951117', 'HBARX': '0.0.3961531'}
 STABLES = {'USDC', 'USDT0'}
 MAX_AGE = 300
+ANCHOR_TIGHT_PCT = 1.0  # Existing ordinary-token WARN boundary
+VOL_CACHE_REFRESH_SECONDS = 3600
+VOL_CACHE_MAX_SECONDS = 21600
 SUPRA_HEARTBEAT = 3600  # Supra's published Hedera push frequency
 HEARTBEAT_MARGIN = 1.10
 CHAINLINK_DIRECTORY = 'https://reference-data-directory.vercel.app/feeds-hedera-mainnet.json'
@@ -114,6 +118,11 @@ def read_supra(now):
                                        stale_limit_seconds=heartbeat_limit(SUPRA_HEARTBEAT),
                                        heartbeat_seconds=SUPRA_HEARTBEAT, index=index,
                                        quote='HBAR' if symbol in SUPRA_HBAR_QUOTED else 'USD')
+            if symbol in SUPRA_HBAR_QUOTED:
+                raw[symbol]['raw_px'] = raw[symbol]['px']
+                raw[symbol]['raw_age_seconds'] = raw[symbol]['age_seconds']
+                raw[symbol]['raw_status'] = raw[symbol]['status']
+                raw[symbol]['raw_quote'] = 'HBAR'
         except Exception as exc:
             raw[symbol] = price_record(now=now, status='UNAVAILABLE',
                                        detail=short_error(exc), index=index,
@@ -162,6 +171,11 @@ def read_chainlink(now):
                                           stale_limit_seconds=heartbeat_limit(heartbeat),
                                           heartbeat_seconds=heartbeat,
                                           quote='HBAR' if symbol == 'HBARX' else 'USD')
+            if symbol == 'HBARX':
+                result[symbol]['raw_px'] = result[symbol]['px']
+                result[symbol]['raw_age_seconds'] = result[symbol]['age_seconds']
+                result[symbol]['raw_status'] = result[symbol]['status']
+                result[symbol]['raw_quote'] = 'HBAR'
         except Exception as exc:
             result[symbol] = price_record(now=now, status='UNAVAILABLE',
                                           detail=short_error(exc), address=address,
@@ -218,7 +232,8 @@ def discover(root):
         for symbol, risk in (readings.get('tokenRisks') or {}).items():
             if risk.get('tokenId'):
                 token_ids[symbol] = risk['tokenId']
-        pools[pool_id] = {'id': pool_id, 'pair': pair}
+        pools[pool_id] = {'id': pool_id, 'pair': pair,
+                          'liquidity_usd': readings.get('liquidityUsd')}
     meme_symbols = {entry.get('asset') for entry in memes if entry.get('asset')}
     return list(pools.values()), token_ids, meme_symbols
 
@@ -265,77 +280,234 @@ def median_oracle(feeds, symbol):
     return statistics.median(usable) if usable else None
 
 
-def check(root):
+def hourly_pool_chart(pool_id):
+    address = get_json(MIRROR + '/contracts/' + pool_id)['evm_address']
+    url = ('https://api.geckoterminal.com/api/v2/networks/hedera-hashgraph/pools/' +
+           address + '/ohlcv/hour?aggregate=1&limit=168&currency=token')
+    last_error = None
+    for delay in (0, 2, 5):
+        if delay:
+            time.sleep(delay)
+        try:
+            points = get_json(url)['data']['attributes']['ohlcv_list']
+            hourly = {timestamp // 3600: close for timestamp, _open, _high, _low, close, _volume in points
+                      if isinstance(close, (int, float)) and close > 0}
+            if len(hourly) < 48:
+                raise ValueError('fewer than 48 hourly prices')
+            return hourly
+        except Exception as exc:
+            last_error = exc
+    raise ValueError('hourly chart unavailable: ' + short_error(last_error))
+
+
+def read_volatility(root, now, write_cache):
+    """Seven-day sample standard deviation of 1h pool-ratio log returns."""
+    cache_path = root / 'oracle/out/volatility-cache.json'
+    cache = None
+    try:
+        cache = json.loads(cache_path.read_text())
+    except (OSError, ValueError):
+        pass
+    if cache and 0 <= now - cache.get('fetched_at', 0) <= VOL_CACHE_REFRESH_SECONDS:
+        return cache
+    try:
+        charts = {symbol: hourly_pool_chart(pool_id) for symbol, pool_id in VOLATILITY_POOLS.items()}
+        result = {'fetched_at': now, 'source': 'GeckoTerminal 7d hourly SaucerSwap pool candles',
+                  'method': 'sample standard deviation of hourly log returns in token/HBAR',
+                  'tokens': {}}
+        for symbol in ('SAUCE', 'HBARX'):
+            series = charts[symbol]
+            returns = [math.log(series[h] / series[h - 1])
+                       for h in sorted(series) if h - 1 in series]
+            if len(returns) < 24:
+                raise ValueError(f'{symbol}: fewer than 24 consecutive hourly returns')
+            result['tokens'][symbol] = {'volatility_1h_pct': statistics.stdev(returns) * 100,
+                                        'hourly_returns': len(returns),
+                                        'pool_id': VOLATILITY_POOLS[symbol]}
+        if write_cache:
+            cache_path.parent.mkdir(parents=True, exist_ok=True)
+            temporary = cache_path.with_suffix('.json.tmp')
+            temporary.write_text(json.dumps(result, indent=2) + '\n')
+            temporary.replace(cache_path)
+        return result
+    except Exception as exc:
+        if cache and 0 <= now - cache.get('fetched_at', 0) <= VOL_CACHE_MAX_SECONDS:
+            cache['status'] = 'CACHED_AFTER_FETCH_FAILURE'
+            cache['fetch_error'] = short_error(exc)
+            return cache
+        return {'fetched_at': None, 'source': 'GeckoTerminal 7d hourly SaucerSwap pool candles',
+                'status': 'UNAVAILABLE', 'detail': short_error(exc), 'tokens': {}}
+
+
+def live_usd_records(feeds, symbol):
+    return [(name, record) for name, source in feeds.items()
+            if (record := source.get(symbol)) and record['status'] == 'LIVE'
+            and record.get('px') is not None]
+
+
+def oracle_pair_ratio(a, b, feeds):
+    """Return a single comparable b-per-a ratio and source ages."""
+    if 'HBAR' in (a, b):
+        other = b if a == 'HBAR' else a
+        direct = []
+        for name in ('supra', 'chainlink'):
+            record = feeds[name].get(other, {})
+            if (record.get('raw_status') == 'LIVE' and record.get('raw_px')
+                    and record.get('raw_quote') == 'HBAR'):
+                ratio = record['raw_px'] if a == other else 1 / record['raw_px']
+                direct.append({'source': name, 'ratio': ratio,
+                               'age_seconds': record['raw_age_seconds']})
+        if direct:
+            return {'ratio': statistics.median(x['ratio'] for x in direct),
+                    'age_seconds': max(x['age_seconds'] for x in direct),
+                    'sources': direct, 'attributed_token': other}
+    if 'DOVU' in (a, b) or 'BONZO' in (a, b) or 'gib' in (a, b):
+        return None  # These tokens have no approved independent oracle.
+    a_records = live_usd_records(feeds, a)
+    b_records = live_usd_records(feeds, b)
+    if a == 'HBAR':
+        a_records = [('chainlink', feeds['chainlink']['HBAR'])] if feeds['chainlink']['HBAR']['status'] == 'LIVE' else []
+    if b == 'HBAR':
+        b_records = [('chainlink', feeds['chainlink']['HBAR'])] if feeds['chainlink']['HBAR']['status'] == 'LIVE' else []
+    if not a_records or not b_records:
+        return None
+    a_usd = statistics.median(record['px'] for _, record in a_records)
+    b_usd = statistics.median(record['px'] for _, record in b_records)
+    return {'ratio': a_usd / b_usd,
+            'age_seconds': max(record['age_seconds'] for _, record in a_records + b_records),
+            'sources': [{'source': name, 'asset': symbol, 'px_usd': record['px'],
+                         'age_seconds': record['age_seconds']}
+                        for symbol, records in ((a, a_records), (b, b_records))
+                        for name, record in records],
+            'attributed_token': None if set((a, b)) == STABLES else (b if a == 'HBAR' else a)}
+
+
+def divergence_pct(pool_ratio_value, reference_ratio):
+    return float((Decimal(str(pool_ratio_value)) / Decimal(str(reference_ratio)) - 1) * 100)
+
+
+def make_pool_row(pool, pool_data, oracle, anchor, volatility):
+    a, b = pool['pair']
+    ratio = ratio_of(pool_data, a, b) if pool_data else None
+    row = {'pool_id': pool['id'], 'pair': f'{a}/{b}', 'token_ids': pool.get('token_ids'),
+           'pool_ratio_b_per_a': ratio, 'pool_source': pool_data['source'] if pool_data else None,
+           'oracle': 'none' if oracle is None else oracle,
+           'oracle_ratio_b_per_a': oracle['ratio'] if oracle else None,
+           'divergence_pct': divergence_pct(ratio, oracle['ratio']) if ratio and oracle else None,
+           'attributed_token': None, 'volatility_1h_pct': None,
+           'allowed_warn_pct': None, 'allowed_block_pct': None,
+           'flag': 'NONE', 'reason': 'No independent oracle or comparable second pool'}
+    if ratio is None:
+        row['reason'] = 'Pool contract read failed'
+        return row
+    if oracle is None:
+        return row
+    if pool['id'] == '0.0.3964804':
+        row['reason'] = 'Deep USDC/HBAR pool cross-checks the Chainlink HBAR anchor'
+        row['flag'] = 'OK' if anchor['status'] == 'TIGHT' else 'ANCHOR_UNRESOLVED'
+        return row
+    if 'HBAR' in (a, b) and anchor['status'] != 'TIGHT':
+        row['flag'] = 'UNATTRIBUTED'
+        row['reason'] = 'HBAR anchor is not fresh and tight; token attribution withheld'
+        return row
+    row['attributed_token'] = oracle['attributed_token']
+    stable_pair = a in STABLES and b in STABLES
+    if stable_pair:
+        warn, block = Decimal('0.30'), Decimal('0.50')
+    else:
+        symbol = row['attributed_token']
+        sample = volatility.get('tokens', {}).get(symbol, {})
+        vol_1h = sample.get('volatility_1h_pct')
+        if vol_1h is None:
+            row['reason'] = 'Measured 1-hour volatility unavailable; flag withheld'
+            return row
+        row['volatility_1h_pct'] = vol_1h
+        move = Decimal(str(vol_1h)) * Decimal(str(math.sqrt(oracle['age_seconds'] / 3600)))
+        warn, block = Decimal('1.0') + move, Decimal('3.0') + move
+    row['allowed_warn_pct'], row['allowed_block_pct'] = float(warn), float(block)
+    magnitude = abs((Decimal(str(ratio)) / Decimal(str(oracle['ratio'])) - 1) * 100)
+    if magnitude >= block:
+        row['flag'] = 'BLOCK_SUGGESTED'
+        row['reason'] = "pool ratio unreliable: don't trade/LP until it re-aligns"
+    elif magnitude >= warn:
+        row['flag'] = 'WARN'
+        row['reason'] = f'Pool ratio off oracle by {magnitude:.2f}%'
+    else:
+        row['flag'] = 'OK'
+        row['reason'] = f'Pool ratio within {warn:.2f}% age-adjusted allowance'
+    return row
+
+
+def check(root, write_cache=True):
     now = time.time()
     pools, token_ids, meme_symbols = discover(root)
     feeds = {'pyth': read_pyth(now), 'supra': read_supra(now),
              'chainlink': read_chainlink(now), 'coingecko': read_coingecko(now)}
     symbols = set(token_ids) | set(meme_symbols)
-    oracle_medians = {symbol: median_oracle(feeds, symbol) for symbol in symbols}
+    volatility = read_volatility(root, now, write_cache)
     decimals, evm_addresses = {}, {}
     for symbol, token_id in token_ids.items():
         meta = get_json(MIRROR + '/tokens/' + token_id)
         decimals[symbol] = int(meta['decimals'])
         evm_addresses[symbol] = '0x' + format(int(token_id.split('.')[-1]), '040x')
-    rows, pool_errors = [], []
+    pool_data, pool_errors = {}, []
     for pool in pools:
-        a, b = pool['pair']
         try:
-            p = pool_ratio(pool, token_ids, decimals, evm_addresses)
+            pool_data[pool['id']] = pool_ratio(pool, token_ids, decimals, evm_addresses)
         except Exception as exc:
             pool_errors.append({'pool_id': pool['id'], 'error': short_error(exc)})
-            for symbol in (a, b):
-                rows.append(make_row(symbol, token_ids.get(symbol), pool['id'], None, None,
-                                     feeds, oracle_medians, reason='Pool read failed: ' + short_error(exc)))
+    deep = pool_data.get('0.0.3964804')
+    hbar_feed = feeds['chainlink'].get('HBAR', {})
+    usdc_oracle = median_oracle(feeds, 'USDC')
+    anchor = {'status': 'UNRESOLVED', 'chainlink_hbar_usd': hbar_feed.get('px'),
+              'chainlink_age_seconds': hbar_feed.get('age_seconds'),
+              'deep_pool_id': '0.0.3964804', 'deep_pool_hbar_usd': None,
+              'divergence_pct': None, 'tight_limit_pct': ANCHOR_TIGHT_PCT}
+    if deep and hbar_feed.get('status') == 'LIVE' and usdc_oracle:
+        implied = ratio_of(deep, 'HBAR', 'USDC') * usdc_oracle
+        difference = divergence_pct(implied, hbar_feed['px'])
+        anchor.update(deep_pool_hbar_usd=implied, divergence_pct=difference,
+                      status='TIGHT' if abs(difference) < ANCHOR_TIGHT_PCT else 'LOOSE')
+    rows = []
+    for pool in pools:
+        pool['token_ids'] = {symbol: token_ids.get(symbol) for symbol in pool['pair']}
+        oracle = oracle_pair_ratio(*pool['pair'], feeds)
+        rows.append(make_pool_row(pool, pool_data.get(pool['id']), oracle, anchor, volatility))
+    # An unpriced token may be compared only with another pool for that same pair.
+    for row in rows:
+        if row['oracle'] != 'none' or row['pool_ratio_b_per_a'] is None:
             continue
-        # Price each side only when its opposite asset has an independent USD anchor.
-        for symbol, quote in ((a, b), (b, a)):
-            anchor = oracle_medians.get(quote)
-            px = ratio_of(p, symbol, quote) * anchor if anchor is not None else None
-            reason = None if px is not None else f'No fresh independent {quote}/USD anchor'
-            rows.append(make_row(symbol, token_ids.get(symbol), pool['id'], px, p['source'],
-                                 feeds, oracle_medians, reason=reason))
-    for symbol in sorted(meme_symbols - set(token_ids)):
-        rows.append(make_row(symbol, None, None, None, None, feeds, oracle_medians,
-                             reason='Meme verdict has no pool or token ID'))
-    rows.sort(key=lambda r: (r['symbol'], r['pool_id'] or ''))
+        own_pool = next(pool for pool in pools if pool['id'] == row['pool_id'])
+        peers = [p for p in pools if set(p['pair']) == set(own_pool['pair'])
+                 and p['id'] in pool_data]
+        peers = [p for p in peers if isinstance(p.get('liquidity_usd'), (int, float))
+                 and p['liquidity_usd'] > 0]
+        if len(peers) < 2:
+            continue
+        reference = max(peers, key=lambda p: p['liquidity_usd'])
+        if reference['id'] == row['pool_id']:
+            row['reason'] = 'Most-liquid pool is the peer reference; no independent oracle'
+            continue
+        reference_ratio = ratio_of(pool_data[reference['id']], *own_pool['pair'])
+        row['oracle'] = 'none'
+        row['reference_pool_id'] = reference['id']
+        row['reference_pool_ratio_b_per_a'] = reference_ratio
+        row['divergence_pct'] = divergence_pct(row['pool_ratio_b_per_a'], reference_ratio)
+        row['allowed_warn_pct'], row['allowed_block_pct'] = 1.0, 3.0
+        magnitude = abs(row['divergence_pct'])
+        row['flag'] = ('BLOCK_SUGGESTED' if magnitude >= 3 else
+                       'WARN' if magnitude >= 1 else 'OK')
+        row['reason'] = f'Pool ratio differs from {reference["id"]} by {magnitude:.2f}%'
+    rows.sort(key=lambda row: row['pool_id'])
     return {'generated_at': dt.datetime.now(dt.timezone.utc).isoformat(),
             'thresholds_pct': {'normal_warn': 1.0, 'normal_block': 3.0,
                                'stable_warn': 0.3, 'stable_block': 0.5},
             'continuous_source_max_age_seconds': MAX_AGE,
             'heartbeat_margin': HEARTBEAT_MARGIN,
+            'hbar_anchor': anchor, 'volatility': volatility,
             'coverage': {symbol: {source: feeds[source].get(symbol, {'status': 'NOT_LISTED'})
                                  for source in feeds} for symbol in sorted(symbols)},
-            'pool_errors': pool_errors, 'tokens': rows}
-
-
-def make_row(symbol, token_id, pool_id, px, pool_source, feeds, medians, reason=None):
-    oracle = medians.get(symbol)
-    divergence_exact = ((Decimal(str(px)) / Decimal(str(oracle)) - 1) * 100
-                        if px is not None and oracle else None)
-    divergence = float(divergence_exact) if divergence_exact is not None else None
-    if divergence is None:
-        flag = 'NONE'
-        reason = reason or ('No fresh independent oracle' if oracle is None else 'Pool price unavailable')
-    else:
-        magnitude = abs(divergence_exact)
-        block = Decimal('0.5') if symbol in STABLES else Decimal('3.0')
-        warn = Decimal('0.3') if symbol in STABLES else Decimal('1.0')
-        if magnitude >= block:
-            flag = 'BLOCK_SUGGESTED'
-            reason = "pool price unreliable: don't trade/LP until it re-aligns"
-        elif magnitude >= warn:
-            flag = 'WARN'
-            reason = f'pool off oracle by {magnitude:.2f}%'
-        else:
-            flag = 'OK'
-            reason = f'Pool within {warn:.2f}% of oracle'
-    return {'token_id': token_id, 'symbol': symbol, 'pool_id': pool_id,
-            'pool_px': px, 'pool_source': pool_source,
-            'oracles': {name: data.get(symbol, {'status': 'NOT_LISTED', 'px': None,
-                                               'age_seconds': None}) for name, data in feeds.items()},
-            'oracle': 'none' if oracle is None else 'median', 'oracle_px': oracle,
-            'divergence_pct': divergence, 'flag': flag, 'reason': reason}
+            'pool_errors': pool_errors, 'pools': rows}
 
 
 def main():
@@ -343,7 +515,7 @@ def main():
     parser.add_argument('--root', type=Path, default=ROOT_DEFAULT)
     parser.add_argument('--stdout', action='store_true', help='print JSON instead of writing output')
     args = parser.parse_args()
-    output = check(args.root)
+    output = check(args.root, write_cache=not args.stdout)
     rendered = json.dumps(output, indent=2, allow_nan=False) + '\n'
     if args.stdout:
         sys.stdout.write(rendered)
@@ -353,7 +525,7 @@ def main():
         temporary = destination.with_suffix('.json.tmp')
         temporary.write_text(rendered)
         temporary.replace(destination)
-        print(f'{destination}: {len(output["tokens"])} token/pool checks', file=sys.stderr)
+        print(f'{destination}: {len(output["pools"])} pool checks', file=sys.stderr)
 
 
 if __name__ == '__main__':
