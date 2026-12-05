@@ -170,6 +170,14 @@ export function createDeskApp({ paymentServer, payTo, logLedger, topicId, verdic
     if (!data) return response.status(503).json({ error: 'ETH lane leaderboards unavailable' });
     return response.json(Array.isArray(data) ? { leaderboards: data } : data);
   });
+  const memeVerdictsPath = process.env.MEME_VERDICTS_PATH
+    ?? fileURLToPath(new URL('../../meme-hedera/out/verdicts.json', import.meta.url));
+  app.get('/v1/meme/verdicts', async (_request, response) => {
+    response.set('Cache-Control', 'no-store');
+    const data = await readEthFile(memeVerdictsPath);
+    if (!data) return response.status(503).json({ error: 'Meme lane verdicts unavailable' });
+    return response.json(Array.isArray(data) ? { count: data.length, verdicts: data.slice(0, 50) } : data);
+  });
 
   // Agent discovery: A2A-style agent card + MCP tools (free summaries;
   // the full verdict evidence remains the paid x402 REST endpoint).
@@ -208,7 +216,7 @@ export function createDeskApp({ paymentServer, payTo, logLedger, topicId, verdic
         tags: ['hedera', 'defi', 'saucerswap', 'x402', 'liquidity'],
       }],
       endpoints: {
-        rest: { verdict: `${base}${VERDICT_PATH}`, market: `${base}${MARKET_PATH}`, pools: `${base}/v1/pools`, ethVerdicts: `${base}/v1/eth/verdicts`, ethLeaderboards: `${base}/v1/eth/leaderboards` },
+        rest: { verdict: `${base}${VERDICT_PATH}`, market: `${base}${MARKET_PATH}`, pools: `${base}/v1/pools`, ethVerdicts: `${base}/v1/eth/verdicts`, ethLeaderboards: `${base}/v1/eth/leaderboards`, memeVerdicts: `${base}/v1/meme/verdicts` },
         mcp: `${base}/mcp`,
       },
       payments: { scheme: 'exact', network: PAYMENT_NETWORK, asset: PAYMENT_ASSET, priceAtomic: BRIEF_PRICE_ATOMIC, idempotency: { header: 'Idempotency-Key', replay: 'settled responses replay without a second charge' } },

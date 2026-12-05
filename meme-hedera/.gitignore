@@ -1,0 +1,6 @@
+.venv/
+*.db
+out/
+logs/
+poller.py.bak_*
+__pycache__/
