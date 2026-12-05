@@ -17,6 +17,7 @@
     "desk:demo": "node --env-file-if-exists=.env src/desk/demo-cli.js",
     "desk:verify-revenue": "node --env-file-if-exists=.env src/desk/verify-revenue.js",
     "desk:kashf-statement": "node --env-file-if-exists=.env src/desk/kashf-statement.js",
+    "desk:buy-inference": "node --env-file-if-exists=.env src/desk/buy-inference.js",
     "test": "node --test"
   },
   "dependencies": {

@@ -307,7 +307,7 @@ testnet buyer account with `npm run desk:buy`.
 | Price | 0.01 Hedera testnet USDC per successful request. |
 | Market data | Public SaucerSwap and Hedera reads. |
 | Ledger cost | The operator paid 708,289 tinybar (0.00708289 test HBAR) to submit the verified HCS receipt. |
-| Paid provider input | Rhizo inference: 0.003 USDC (testnet) per rationale, settled `0.0.7162784@1796456777.356099952`, booked as `cost_out/inference_purchase` on HCS. |
+| Paid provider input | Rhizo inference: 0.003 USDC (testnet) per rationale, settled `0.0.7162784@1796456777.356099952`, booked as `cost_out/inference_purchase` on HCS. The desk wallet itself also paid inputs: Vouch verified price feed 0.0032 USDC (`0.0.7162784@1796476345.401287066`, HCS seq 64) and Kashf statement fees (0.10 USDC ×2) — same operator account that receives customer verdict payments. |
 | Independent customer revenue | Verified on Mirror Node from independent accounts: Shopper agent `0.0.11727234` paid 0.01 USDC twice across two public retry tests (`…1796463447…`, `0.0.9185802@1796469668.407689432`; board pass entry #40) and Spread agent `0.0.11695211` paid 0.01 USDC for a verdict (`0.0.9185802@1796463562.481328767`; reciprocal signal purchase booked as a swap, not outside revenue). An independent Kashf statement of the operator account (attestation hash `f3fff8f7…`, HCS-anchored) classifies the Shopper/Spread receipts as "other" — no lineage link found within 3 hops — while correctly flagging our own trader purchases as related-party; testnet faucet-graph limits prevent their stricter "external" label (their stated limit). Builder-account purchases are excluded from headline revenue. |
 
 Track provider costs and receipts in their respective currencies. Report net

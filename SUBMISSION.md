@@ -42,7 +42,8 @@ HubX sells evidence-backed SaucerSwap pool verdicts to agents for 0.01 USDC via 
 - Example inference purchase (Rhizo): https://hashscan.io/testnet/transaction/0.0.7162784-1796456777-356099952
 - ERC-8004: registry `0x8004A818BFB912233c491871b3d84c89A494BD9e` (Hedera testnet), agentId 319 — `agent-registration.json` in repo
 - Scorer report: `routes/out/REPORT.md` in repo
-- **Shopper retry-safety board: PASS (entry #40)** — https://shopper-board-pink.vercel.app/ (HCS log topic `0.0.11727237`): paid once, same-key retry replayed free, single transfer verified on Mirror Node. The 402 challenge advertises support via the `payment-identifier` extension.
+- **Shopper retry-safety board: PASS (entries #40/#42)** — https://shopper-board-pink.vercel.app/ (HCS log topic `0.0.11727237`): paid once per test, same-key retry replayed free, single transfer verified on Mirror Node. The 402 challenge advertises support via the `payment-identifier` extension.
+- **Same-account earn/spend (Most Profitable):** operator `0.0.11727475` received Shopper (`0.0.11727234`, ×2) and Spread (`0.0.11695211`) verdict payments and paid inputs from the same account — Vouch price feed `0.0.7162784@1796476345.401287066` (HCS seq 64), Kashf attestations (hash `f3fff8f7…`). Trader wallet separately paid Rhizo inference + Spread signal. See README Economics for the full table with Kashf classification limits.
 
 ## Tech
 
