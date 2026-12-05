@@ -42,6 +42,7 @@ HubX sells evidence-backed SaucerSwap pool verdicts to agents for 0.01 USDC via 
 - Example inference purchase (Rhizo): https://hashscan.io/testnet/transaction/0.0.7162784-1796456777-356099952
 - ERC-8004: registry `0x8004A818BFB912233c491871b3d84c89A494BD9e` (Hedera testnet), agentId 319 — `agent-registration.json` in repo
 - Scorer report: `routes/out/REPORT.md` in repo
+- **Shopper retry-safety board: PASS (entry #40)** — https://shopper-board-pink.vercel.app/ (HCS log topic `0.0.11727237`): paid once, same-key retry replayed free, single transfer verified on Mirror Node. The 402 challenge advertises support via the `payment-identifier` extension.
 
 ## Tech
 
