@@ -10,7 +10,7 @@ import { createLedgerLogger, hashScanTransaction } from './ledger.js';
 import { readPoolSummaries, readPoolVerdict } from './verdict.js';
 import { aggregateBooks } from './books.js';
 import { handleMcp } from './mcp.js';
-import { oracleCheck, poolHbarUsdFromRoute, readHbarUsdOracle, readLivePoolHbarUsd } from './oracle.js';
+import { readHbarUsdComparison } from './oracle.js';
 import { readFileSync } from 'node:fs';
 import { readFile as readJsonFile } from 'node:fs/promises';
 import { BRIEF_PRICE_ATOMIC, MARKET_PATH, PAYMENT_NETWORK, requireHttpsOrigin, PAYMENT_ASSET, VERDICT_PATH } from './offer.js';
@@ -168,6 +168,11 @@ export function createDeskApp({ paymentServer, payTo, logLedger, topicId, verdic
   app.enable('case sensitive routing');
   app.enable('strict routing');
   app.get('/health', (_request, response) => response.json({ service: 'hubx', paymentNetwork: PAYMENT_NETWORK }));
+  app.get('/v1/hbar-risk', async (_request, response) => {
+    response.set('Cache-Control', 'no-store');
+    const check = await readHbarUsdComparison();
+    response.json({ ...check, checkedAt: new Date().toISOString() });
+  });
   app.get('/', (_request, response) => response.sendFile('index.html', { root: publicDirectory }));
   app.use('/desk-assets', express.static(publicDirectory, { index: false }));
   app.get('/v1/pools', async (_request, response) => {
@@ -327,8 +332,6 @@ export function createDeskApp({ paymentServer, payTo, logLedger, topicId, verdic
   paidRoute(VERDICT_PATH, 'asset', 'pool', async (asset) => {
     const route = await readPoolVerdict(asset, { path: verdictPath });
     if (!route) return null;
-    const oracle = await readHbarUsdOracle().catch(() => ({ status: 'UNRESOLVED', source: 'none', priceUsd: null }));
-    const livePoolHbarUsd = await readLivePoolHbarUsd().catch(() => null);
     return {
       type: 'verdict',
       asset,
@@ -336,11 +339,7 @@ export function createDeskApp({ paymentServer, payTo, logLedger, topicId, verdic
       marketNetwork: 'mainnet',
       verdict: route.label,
       asOf: route.ts,
-      oracleCheck: oracleCheck({
-        poolHbarUsd: livePoolHbarUsd ?? poolHbarUsdFromRoute(route),
-        oracle,
-        poolPriceSource: livePoolHbarUsd ? 'saucerswap-live:WHBAR/USDC-v2' : 'verdict-snapshot',
-      }),
+      oracleCheck: await readHbarUsdComparison(route),
       route,
     };
   }, { preload: true });

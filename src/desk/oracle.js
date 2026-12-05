@@ -117,3 +117,20 @@ export function poolHbarUsdFromRoute(route) {
   const hbar = assets.find((asset) => asset.symbol === 'HBAR' || asset.symbol === 'WHBAR');
   return hbar?.priceUsd ?? null;
 }
+
+
+let comparisonSources;
+
+export async function readHbarUsdComparison(route) {
+  comparisonSources ??= Promise.all([
+    readHbarUsdOracle().catch(() => ({ status: 'UNRESOLVED', source: 'none', priceUsd: null })),
+    readLivePoolHbarUsd().catch(() => null),
+  ]).finally(() => { comparisonSources = undefined; });
+
+  const [oracle, livePoolHbarUsd] = await comparisonSources;
+  return oracleCheck({
+    poolHbarUsd: livePoolHbarUsd ?? poolHbarUsdFromRoute(route),
+    oracle,
+    poolPriceSource: livePoolHbarUsd ? 'saucerswap-live:WHBAR/USDC-v2' : route ? 'verdict-snapshot' : 'none',
+  });
+}

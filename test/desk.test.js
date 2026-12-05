@@ -207,6 +207,15 @@ test('paid verdict returns the scored pool and logs its settlement, while missin
     offer: { path: '/verdict', amountAtomic: BRIEF_PRICE_ATOMIC, network: PAYMENT_NETWORK },
     ledger: { topicId: '0.0.601', asset: '0.0.429274', network: PAYMENT_NETWORK },
   });
+  const risk = await fetch(`http://127.0.0.1:${port}/v1/hbar-risk`);
+  assert.equal(risk.status, 200);
+  assert.equal(risk.headers.has('payment-required'), false);
+  assert.equal(risk.headers.get('cache-control'), 'no-store');
+  const comparison = await risk.json();
+  assert.ok(['OK', 'WARN', 'BLOCK', 'UNRESOLVED'].includes(comparison.status));
+  assert.ok(Number.isFinite(Date.parse(comparison.checkedAt)));
+  assert.equal(ledgerEvents.length, 0);
+
   const unknown = await fetch(`http://127.0.0.1:${port}/verdict?asset=0.0.42`);
   assert.equal(unknown.status, 404);
   assert.equal(unknown.headers.has('payment-required'), false);
