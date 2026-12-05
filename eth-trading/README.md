@@ -123,5 +123,5 @@ Each job logs its requests by source to `logs/collector.log`, and daily totals a
 
 ## Open items
 
-- **No `UNISWAP_API_KEY` exists**, so every `action` is `null` with "quote unavailable: no API key". Thin-pool sizing doesn't need it, because it uses on-chain quoters.
+- **Trading API quotes are live on the VPS.** The API key stays in the VPS environment and is not committed. Tradeable actions include read-only quotes when a route exists; pool sizing can also use on-chain quoters. See [the integration feedback](FEEDBACK.md).
 - **OI direction over 24h** needs 24h of our own 5-minute polls before it resolves.
