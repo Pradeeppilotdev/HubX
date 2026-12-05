@@ -6,6 +6,7 @@ import { parseArgs } from 'node:util';
 import { nativeStakingRate, poolLiquidities, tokenRisks } from './risk.js';
 import { pegReading, STABLECOIN_IDS } from './peg.js';
 import { savedLariReward } from './saved-lari.js';
+import { applyActions, actionSection } from './actions.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 let BENCHMARK_APR = 3.2; // Spec fallback; replaced by live network/node data when available.
@@ -359,14 +360,23 @@ async function main() {
     else routes[0].reason = 'No route qualifies yet; some market evidence remains unresolved';
   }
   routes.sort((a, b) => { const x = rank(a), y = rank(b); return x[0] - y[0] || x[1] - y[1] || x[2].localeCompare(y[2]); });
+  // Action layer: what to actually do (instructions + read-only quotes). Never
+  // changes a verdict, maths, or threshold; a failed quote degrades to quote:null.
+  const actionCtx = { data, stader, benchmarkApr: BENCHMARK_APR };
+  const quoteFailures = await applyActions(routes, actionCtx);
+  if (quoteFailures.length) console.log(`Action quote failures (${quoteFailures.length}): ${quoteFailures.map(f => `${f.route} ${f.quote}: ${f.error}`).join(' | ')}`);
   fs.mkdirSync(outDir, { recursive: true });
-  fs.writeFileSync(path.join(outDir, 'REPORT.md'), report(routes, input, live, stader, risks, native, data.rewards !== undefined));
+  const reportText = report(routes, input, live, stader, risks, native, data.rewards !== undefined) + '\n' + actionSection(routes) + '\n';
   const temporaryFile = path.join(outDir, `routes.${process.pid}.tmp`);
+  const temporaryReport = path.join(outDir, `REPORT.${process.pid}.tmp`);
   try {
     fs.writeFileSync(temporaryFile, JSON.stringify(routes, null, 2) + '\n');
     fs.renameSync(temporaryFile, path.join(outDir, 'routes.json'));
+    fs.writeFileSync(temporaryReport, reportText);
+    fs.renameSync(temporaryReport, path.join(outDir, 'REPORT.md'));
   } finally {
     fs.rmSync(temporaryFile, { force: true });
+    fs.rmSync(temporaryReport, { force: true });
   }
   console.log(`Wrote ${routes.length} routes to ${outDir}`);
 }
