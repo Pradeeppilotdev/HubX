@@ -4,7 +4,7 @@ import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import { decodePaymentSignatureHeader, encodePaymentRequiredHeader, encodePaymentResponseHeader } from '@x402/core/http';
+import { decodePaymentRequiredHeader, decodePaymentSignatureHeader, encodePaymentRequiredHeader, encodePaymentResponseHeader } from '@x402/core/http';
 import { x402ResourceServer } from '@x402/core/server';
 import { ExactHederaScheme } from '@x402/hedera/exact/server';
 import { makePaymentAudit, readMarketBrief } from '../src/desk/brief.js';
@@ -274,6 +274,14 @@ test('settled verdict replays per Idempotency-Key without a second charge', asyn
   t.after(() => new Promise(resolve => server.close(resolve)));
   await once(server, 'listening');
   const { port } = server.address();
+
+  // The 402 challenge itself advertises idempotency support so buyers can
+  // tell a retry is safe before trying it (Shopper feedback, entry #40).
+  const challenge = await fetch(`http://127.0.0.1:${port}/verdict?asset=${poolId}`);
+  assert.equal(challenge.status, 402);
+  const required = decodePaymentRequiredHeader(challenge.headers.get('payment-required'));
+  assert.equal(required.extensions['payment-identifier'].info.required, false);
+  await challenge.body.cancel();
 
   process.env.HUBX_IDEMPOTENCY_KEY = 'shopper-retry-key-1';
   t.after(() => { delete process.env.HUBX_IDEMPOTENCY_KEY; });

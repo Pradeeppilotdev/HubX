@@ -17,6 +17,23 @@ import { BRIEF_PRICE_ATOMIC, MARKET_PATH, PAYMENT_NETWORK, requireHttpsOrigin, P
 
 const FACILITATOR_URL = process.env.HUBX_FACILITATOR_URL
   ?? (PAYMENT_NETWORK === 'hedera:mainnet' ? 'https://api.blocky402.com' : 'https://x402.org/facilitator');
+
+// Advertised in every 402 challenge: buyers can retry safely with an
+// Idempotency-Key and will be replayed, never double-charged.
+const IDEMPOTENCY_EXTENSION = {
+  'payment-identifier': {
+    info: { required: false },
+    schema: {
+      $schema: 'https://json-schema.org/draft/2020-12/schema',
+      type: 'object',
+      properties: {
+        required: { type: 'boolean' },
+        id: { type: 'string', minLength: 16, maxLength: 128, pattern: '^[a-zA-Z0-9_-]+$' },
+      },
+      required: ['required'],
+    },
+  },
+};
 const publicDirectory = fileURLToPath(new URL('./public/', import.meta.url));
 
 function entityId(name, value) {
@@ -111,11 +128,13 @@ export function createDeskApp({ paymentServer, payTo, logLedger, topicId, verdic
       accepts,
       description: 'A SaucerSwap market brief for one Hedera token',
       mimeType: 'application/json',
+      extensions: IDEMPOTENCY_EXTENSION,
     },
     [`GET ${VERDICT_PATH}`]: {
       accepts,
       description: 'A HubX verdict for one Hedera liquidity pool',
       mimeType: 'application/json',
+      extensions: IDEMPOTENCY_EXTENSION,
     },
   });
   if (origin !== undefined) {
