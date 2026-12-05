@@ -1,0 +1,7 @@
+config.local.json
+data/
+logs/
+out/
+__pycache__/
+*.tmp
+SPEC.md
