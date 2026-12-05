@@ -50,12 +50,11 @@ The VPS folder isn't a git clone. To commit, copy it into a clone without `.env`
    - Removal is immediate for a security failure, an invalid pool, an unusable price or a liquidity collapse.
    - Otherwise a token leaves after 3 runs absent from GMGN, 6h without meaningful swaps, or 2 liquidity failures.
    - Majors (ETH, BTC, gold) are benchmarks outside the count.
-   - **Stablecoins are excluded**, and an incumbent stablecoin is removed with reason "stablecoin". A token is excluded when:
-     - its address is in `STABLES` or `NON_QUOTE_STABLES` (in `src/common.py`, names confirmed on-chain), for example frxUSD, mUSD, FIDD, ZCHF, USDf, bUSD0, USDD, sUSDe, EURC and EURCV;
-     - its symbol is in `STABLE_SYMBOLS`; or
-     - it is detected at run time: "USD" in the symbol and its deepest pool's on-chain price within 2% of $1.
+   - **Stablecoins and other pegged assets are excluded** (they never trend and waste slots). Freed slots go back to the Picker; the gates are unchanged. A token is excluded when either of these holds:
+     - **Known list:** its address is in `STABLES` / `NON_QUOTE_STABLES` or its symbol is in `STABLE_SYMBOLS` (in `src/common.py`). The list covers USDC, USDT, DAI, USDe, sUSDe, frxUSD, sfrxUSD, PYUSD, FDUSD, crvUSD, GHO, USDS, LUSD and RLUSD, plus others found in the pot or in GMGN rankings (names confirmed on-chain): mUSD, FIDD, ZCHF, USDf, bUSD0, USDD, USD1, EURC, EURCV and more.
+     - **Behaviour:** over the last 30 days every daily price is within $0.97–$1.03, and the stdev of daily log returns is ≤ 0.5%. Prices come from the Uniswap v3 token entity (v2 for v2-only tokens), and at least 25 daily prices are needed to judge. Each result is cached 7 days in `kv` under `stable_check:<token>`.
 
-     The current exclusions are in `kv` under `stables_excluded`.
+     An incumbent stablecoin is removed with reason "stablecoin". The current exclusions are in `kv` under `stables_excluded`.
 
 5. **Tracking (every 2 min).** `eth_getLogs` collects Swap/Mint/Burn for v2, v3 and PancakeSwap pools from free public RPCs, with the Uniswap subgraph as fallback for v2/v3.
    - **v4 logs:** Swap and ModifyLiquidity come from the PoolManager, filtered by topic1 = PoolId. Swap amounts are the swapper's deltas and are negated into pool flow, verified against receipts.
@@ -69,17 +68,11 @@ The VPS folder isn't a git clone. To commit, copy it into a clone without `.env`
      - security not PASS;
      - a v4 custom hook;
      - unreadable liquidity;
-     - a net liquidity pull of more than 25% in 24h, or a removal of unresolved size;
-     - an authoritative pool change within 24h, unless it qualifies as a benign move (below).
+     - a net liquidity pull of more than 25% in 24h on the current pool, or a removal of unresolved size;
+     - a main-pool change within 24h to a **shallower or unverified** pool (an unverified pool is a v4 pool whose PoolId doesn't hash from its key, or one with a hook), or where either pool's depth was never measured.
 
      Pool size is not a trust criterion.
-   - **Benign pool move.** A pool change within 24h is not UNTRUSTED, only noted in the reason ("new pool epoch …: moved from v3 to a deeper verified hook-free v4 pool ($a -> $b)"), when all of these hold:
-     - the old epoch ended because the authoritative pool changed;
-     - the new pool is factory-verified, or is a PoolId-verified v4 pool with no hook;
-     - its first on-chain liquidity reading is higher than the old pool's last;
-     - the old pool lost no more than 25% net in its last 24h, with every removal valued.
-
-     A move to a shallower, unverified or hooked pool, unmeasured depth on either side, or a drained old pool stays UNTRUSTED. Re-entering the pot on the same pool is noted and not treated as a pool change.
+   - **Main pool moved to a deeper pool.** A move to a deeper, verified pool (v2/v3/PancakeSwap via an approved factory, or v4 with no hooks) keeps the normal verdict. The reason gets a note, for example *"Main pool moved to a deeper pool (v3 0x4786…4c0f -> v3 0xea4b…2ab6, liquidity $454,787 -> $686,794)"*. Depth is the old epoch's last on-chain liquidity reading against the new epoch's first, and the new pool is followed from then on. Re-entering the pot on the same pool isn't a pool change.
    - **Thin pools (< $100k)** keep their normal verdict plus a warning in `reason` and `readings.thin_pool`, for example *"thin pool: pool is $27.6k; keep buys under ~$250 to stay under 2% impact"*.
      - The size comes from read-only on-chain quotes of the pool itself: UniswapV2Router02 `getAmountsOut`, Uniswap QuoterV2, PancakeSwap QuoterV2, Uniswap V4Quoter.
      - The quotes cover a $5–$20k ladder. Impact is measured against a $1 quote, so the pool fee cancels out, including v4 dynamic fees. The size is interpolated at 2% and re-quoted every 10 minutes.

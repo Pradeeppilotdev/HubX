@@ -1,6 +1,6 @@
 """POT (hourly): GMGN nominates -> factories prove pools -> Picker gates -> rotation with hysteresis.
 Majors (ETH, BTC, GOLD) are tracked as benchmarks outside the pot; pegged/wrapped copies are grouped, never pot entries."""
-import json, logging, time
+import json, logging, math, statistics, time
 from collections import defaultdict
 from common import (CHAIN, WETH, WBTC, get_logs, graph, is_stable, kv_get, kv_set, now_iso, record_error, rpc)
 from chain import (APPROVED_QUOTES, NATIVE, PROTO_OF, SEL, T_PAIR_CREATED, T_POOL_CREATED, V4_QUOTES, VENUES, addr_of,
@@ -257,6 +257,60 @@ def _v4_stats(conn, pools, now):
         by[pid]["last_swap_ts"] = now - (head - b) * 12
 
 
+# ---------------- stablecoin behaviour ----------------
+STABLE_BAND = (0.97, 1.03)     # every daily price in the last 30 days inside this band...
+STABLE_MAX_VOL = 0.005         # ...and stdev of daily log returns <= 0.5% ("tiny volatility")
+STABLE_MIN_DAYS = 25           # need >= 25 daily prices out of 30, else not judged (stays a normal candidate)
+STABLE_TTL = 7 * 86400
+STABLE_Q = {
+    "v3": '%s: tokenDayDatas(first:40, orderBy:date, orderDirection:asc, where:{token:"%s", date_gte:%d}){ date priceUSD }',
+    "v2": '%s: tokenDayDatas(first:40, orderBy:date, orderDirection:asc, where:{token:"%s", date_gte:%d}){ date priceUSD }',
+}
+
+
+def behaviour_stables(conn, tokens, pools_by_token):
+    """{token: reason} for tokens whose 30-day daily USD price (Uniswap v3 token entity; v2 for v2-only tokens) stays
+    inside STABLE_BAND with daily-return volatility <= STABLE_MAX_VOL. Each verdict is cached 7 days in kv."""
+    now = int(time.time())
+    since = now - now % 86400 - 30 * 86400
+    out, need = {}, []
+    for t in tokens:
+        c = kv_get(conn, f"stable_check:{t}")
+        if c and now - c["ts"] < STABLE_TTL:
+            if c["stable"]:
+                out[t] = c["why"]
+        else:
+            need.append(t)
+    series = {}
+    for proto in ("v3", "v2"):
+        todo = [t for t in need if len(series.get(t, [])) < STABLE_MIN_DAYS
+                and (proto == "v3" or any(p["protocol"] == "v2" for p in pools_by_token.get(t, [])))]
+        for i in range(0, len(todo), 10):
+            ch = todo[i:i + 10]
+            d = graph(proto, "{ %s }" % " ".join(STABLE_Q[proto] % (f"t{j}", t, since) for j, t in enumerate(ch)))
+            for j, t in enumerate(ch):
+                pts = [float(r["priceUSD"]) for r in d.get(f"t{j}") or [] if float(r["priceUSD"]) > 0]
+                if len(pts) > len(series.get(t, [])):
+                    series[t] = pts
+    for t in need:
+        pts = series.get(t, [])
+        res = {"ts": now, "stable": False, "days": len(pts)}
+        if len(pts) >= STABLE_MIN_DAYS:
+            rets = [math.log(b / a) for a, b in zip(pts, pts[1:])]
+            vol = statistics.pstdev(rets) if len(rets) > 1 else 0.0
+            lo, hi = min(pts), max(pts)
+            res.update(min=lo, max=hi, vol=vol)
+            if STABLE_BAND[0] <= lo and hi <= STABLE_BAND[1] and vol <= STABLE_MAX_VOL:
+                res["stable"] = True
+                res["why"] = (f"behaviour: 30d price ${lo:.4f}-${hi:.4f}, daily volatility {vol:.2%} "
+                              f"({len(pts)} days, Uniswap subgraph)")
+                out[t] = res["why"]
+        kv_set(conn, f"stable_check:{t}", res, "graph:tokenDayData")
+    if need:
+        log.info("stable behaviour check: %d tokens checked, %d stable", len(need), sum(1 for t in need if t in out))
+    return out
+
+
 # ---------------- fresh pools (factory creation events) ----------------
 def scan_fresh(conn):
     head = int(rpc("eth_blockNumber", [])[0], 16)
@@ -408,14 +462,16 @@ def run(conn):
     for t, m in meta.items():
         if not sym.get(t):
             sym[t] = m.get("symbol")
-    # unknown stablecoins: "USD" in the symbol and the deepest pool's on-chain price within 2% of $1
-    stables = {t: "known stablecoin" for t in set(sym) | set(incumbents) if t not in MAJORS and is_stable(t, sym.get(t))}
-    for t in list(candidates):
-        deep = max((p for p in pools_by_token.get(t, []) if p.get("liq_usd") and p.get("price_usd")),
-                   key=lambda p: p["liq_usd"], default=None)
-        if "USD" in (sym.get(t) or "").upper() and deep and abs(deep["price_usd"] - 1) <= 0.02:
-            stables[t] = f"detected stablecoin (USD symbol, price ${deep['price_usd']:.4f})"
-            candidates.remove(t)
+    # stablecoins: known list (address / symbol) + behaviour (30-day daily price within 0.97-1.03, tiny volatility)
+    stables = {t: "known stablecoin list" for t in set(sym) | set(incumbents) if t not in MAJORS and is_stable(t, sym.get(t))}
+    plausible = [t for t in candidates
+                 if any((p.get("liq_usd") or 0) >= min(CFG["normal_liq"], CFG["fresh_liq"]) for p in pools_by_token.get(t, []))]
+    try:
+        for t, why in behaviour_stables(conn, plausible, pools_by_token).items():
+            stables[t] = why
+    except Exception as e:
+        record_error(conn, "pot", "stable_behaviour", e)
+    candidates = [t for t in candidates if t not in stables]
     kv_set(conn, "stables_excluded", {t: [sym.get(t), why] for t, why in stables.items()}, "pot")
     # keep only plausible pools for stats (cheap): per token, the 3 deepest
     stat_pools = []
@@ -485,7 +541,7 @@ def run(conn):
         reason = None
         if t in stables:                                           # stablecoins never sit in the pot
             conn.execute("UPDATE pot SET status='removed', remove_reason=?, removed_ts=?, ts=? WHERE token=?",
-                         ("stablecoin: " + stables[t], now, ts, t))
+                         ("stablecoin: " + stables[t], now, ts, t))      # slot goes back to the Picker below
             _event(conn, run_id, t, inc["symbol"], "removed", "stablecoin: " + stables[t], inc["score"], ts)
             continue
         # immediate removals (ignore residence)

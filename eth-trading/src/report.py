@@ -119,9 +119,10 @@ for v in sorted(vs, key=lambda v: (order.get(v["label"], 9), v["readings"]["lane
       f"{(dv.get('1h') or {}).get('state', '—') if dv.get('status') == 'OK' else dv.get('status', '—')} | "
       f"{(dv.get('funding') or {}).get('state', '—') if dv.get('status') == 'OK' else '—'} |")
 w("\nTrust is security (GoPlus) + pool authority (approved factory, or verified v4 PoolId without a custom hook) + pool "
-  "stability (no > 25% net liquidity pull in 24h; a pool change in the last 24h is fine only if it moved to a deeper, verified, "
-  "hook-free pool, and it is then noted as \"new pool epoch\" in the reason). Pool size is not a trust criterion. "
-  "Stablecoins (known list or \"USD\" symbol priced within 2% of $1) are excluded from the pot.\n")
+  "stability (no > 25% net liquidity pull in 24h on the current pool; a main-pool change in the last 24h is UNTRUSTED only "
+  "if the new pool is shallower or unverified, while a move to a deeper verified pool keeps the verdict with a \"Main pool "
+  "moved to a deeper pool\" note). Pool size is not a trust criterion. Stablecoins (known list, or a 30-day price within "
+  "$0.97–$1.03 with daily volatility ≤ 0.5%) are excluded from the pot.\n")
 thin = [v for v in vs if (v["readings"].get("thin_pool") or {}).get("thin")]
 w(f"### Thin pools ({len(thin)})\n")
 w("Pools under $100k keep their normal verdict and get a warning with the largest buy that keeps estimated price impact "

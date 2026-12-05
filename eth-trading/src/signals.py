@@ -125,47 +125,35 @@ def verdict(token, sym, kind, r, dv, wake_st, trust, now):
     return "WAIT", "no Wake, no Continuation: nothing to act on"
 
 
-def _net_pull(conn, epoch_id, frm, to):
-    rows = conn.execute("SELECT kind, usd_value FROM lp_events WHERE epoch_id=? AND block_ts BETWEEN ? AND ?",
-                        (epoch_id, frm, to)).fetchall()
-    if any(r["kind"] == "burn" and r["usd_value"] is None for r in rows):
-        return None
-    return max(0.0, sum(r["usd_value"] or 0 for r in rows if r["kind"] == "burn")
-               - sum(r["usd_value"] or 0 for r in rows if r["kind"] == "mint"))
+def _pool_label(protocol, pool):
+    return f"{protocol} {pool[:6]}…{pool[-4:]}"
 
 
 def pool_move(conn, ep, now):
-    """A pool change in the last 24h. Returns (untrusted_reason, note): benign only when the token moved to a DEEPER,
-    verified (approved factory, or PoolId-verified v4 without hooks) pool and the previous pool was not drained."""
+    """Main-pool change in the last 24h. Returns (untrusted_reason, note).
+    UNTRUSTED only when the new pool is shallower than the old one, or unverified (a v4 pool whose PoolId does not hash
+    from its key, or with a hook). A move to a deeper verified pool (v2/v3/PancakeSwap via approved factory, or v4 with
+    no hooks) keeps the normal verdict with a note; the new pool is followed from then on (it is the open epoch).
+    If either pool's depth was never measured, deeper can't be shown, so it stays UNTRUSTED (never guessed)."""
     prev = conn.execute("""SELECT * FROM pool_epochs WHERE token=? AND epoch_id != ? AND start_ts < ?
                            ORDER BY start_ts DESC LIMIT 1""", (ep["token"], ep["epoch_id"], ep["start_ts"])).fetchone()
-    if not prev or now - ep["start_ts"] >= 86400:
+    if not prev or now - ep["start_ts"] >= 86400 or prev["pool"] == ep["pool"]:
         return None, None
-    ago = (now - ep["start_ts"]) / 3600
-    base = f"pool epoch changed {ago:.1f}h ago"
-    if prev["pool"] == ep["pool"]:
-        return None, f"new pool epoch {ago:.1f}h ago (same pool, re-entered the pot)"
-    if prev["end_reason"] != "authoritative_pool_changed" or abs((prev["end_ts"] or 0) - ep["start_ts"]) > 3600:
-        return f"{base} (previous epoch ended: {prev['end_reason']})", None
     if ep["protocol"] == "v4":
         r = conn.execute("SELECT hooks, id_ok FROM v4_pools WHERE pool_id=?", (ep["pool"],)).fetchone()
         if not r or not r["id_ok"] or v4.is_hooked(r["hooks"]):
-            return f"{base} to an unverified or hooked v4 pool", None
-    old = conn.execute("""SELECT liq_usd FROM price_obs WHERE epoch_id=? AND liq_usd IS NOT NULL AND obs_ts >= ?
-                          ORDER BY obs_ts DESC LIMIT 1""", (prev["epoch_id"], (prev["end_ts"] or 0) - 3600)).fetchone()
-    new = conn.execute("""SELECT liq_usd FROM price_obs WHERE epoch_id=? AND liq_usd IS NOT NULL AND obs_ts <= ?
-                          ORDER BY obs_ts LIMIT 1""", (ep["epoch_id"], ep["start_ts"] + 3600)).fetchone()
+            return (f"main pool moved to an unverified or hooked pool "
+                    f"({_pool_label(prev['protocol'], prev['pool'])} -> {_pool_label(ep['protocol'], ep['pool'])})"), None
+    old = conn.execute("""SELECT liq_usd FROM price_obs WHERE epoch_id=? AND liq_usd IS NOT NULL
+                          ORDER BY obs_ts DESC LIMIT 1""", (prev["epoch_id"],)).fetchone()
+    new = conn.execute("""SELECT liq_usd FROM price_obs WHERE epoch_id=? AND liq_usd IS NOT NULL
+                          ORDER BY obs_ts LIMIT 1""", (ep["epoch_id"],)).fetchone()
+    move = f"{_pool_label(prev['protocol'], prev['pool'])} -> {_pool_label(ep['protocol'], ep['pool'])}"
     if not old or not new:
-        return f"{base}; depth of old vs new pool UNRESOLVED", None
+        return f"main pool moved ({move}); depth of old vs new pool UNRESOLVED", None
     if new[0] <= old[0]:
-        return f"{base} to a shallower pool (${old[0]:,.0f} -> ${new[0]:,.0f})", None
-    pulled = _net_pull(conn, prev["epoch_id"], (prev["end_ts"] or 0) - 86400, prev["end_ts"] or 0)
-    if pulled is None:
-        return f"{base}; liquidity removal of UNRESOLVED size on the previous pool", None
-    if pulled / (old[0] + pulled) > 0.25:
-        return f"{base} after {pulled / (old[0] + pulled):.0%} of the previous pool's liquidity was pulled", None
-    return None, (f"new pool epoch {ago:.1f}h ago: moved from {prev['protocol']} to a deeper verified hook-free "
-                  f"{ep['protocol']} pool (${old[0]:,.0f} -> ${new[0]:,.0f})")
+        return f"main pool moved to a shallower pool ({move}, liquidity ${old[0]:,.0f} -> ${new[0]:,.0f})", None
+    return None, f"Main pool moved to a deeper pool ({move}, liquidity ${old[0]:,.0f} -> ${new[0]:,.0f})"
 
 
 def trust_check(conn, ep, sec, L, now):
@@ -306,7 +294,7 @@ def run(conn):
         if ep["status"] == "untrusted":
             trust = trust or "removed from pot for diagnosis"
         label, reason = verdict(t, sym, ep["kind"], r, dv, wst, trust, now)
-        if epoch_note and not trust:
+        if epoch_note:
             reason = f"{reason}; {epoch_note}"
         Lt = latest_L.get(ep["epoch_id"])
         thin = None

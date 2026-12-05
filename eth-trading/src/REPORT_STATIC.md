@@ -48,7 +48,7 @@ The VPS runs one process, `src/run.py`, inside tmux session `eth-trading`. A she
 - **OI history** exists only from our own 5-minute polls, so the 24h OI direction stays UNRESOLVED until 24h of polls exist.
 - **The pot job** blocks the 2-minute cycle for about 4 minutes once an hour (single process, shared budgets). No data is lost, because the cursors catch up on the next cycle.
 - **Uniswap API quotes.** There's no Uniswap API key, so every action is `null` with the reason stated. Thin-pool sizes come from keyless on-chain quoter contracts instead.
-- **Trust.** Trust is security + pool authority + pool stability, and pool size isn't part of it. A pool change within 24h is UNTRUSTED unless it moved to a deeper, verified, hook-free pool and the old pool wasn't drained. That case is only noted ("new pool epoch") in the reason.
+- **Trust.** Trust is security + pool authority + pool stability, and pool size isn't part of it. A main-pool change within 24h is UNTRUSTED only if the new pool is shallower or unverified. A move to a deeper verified pool keeps the verdict with a note.
 
 ## Stop / restart / inspect
 
