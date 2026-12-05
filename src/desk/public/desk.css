@@ -848,3 +848,13 @@ html { scroll-behavior: smooth; }
   #routes-rows { padding: 10px 10px 0; }
   .route-group { padding: 10px 10px 0; margin-bottom: 10px; }
 }
+
+/* ---- Shimmer removed everywhere (static gradients stay, motion goes) ---- */
+.best-card::after, .brand-mark::after, .command button::after { display: none; }
+.shimmer-text {
+  animation: none;
+  background: none;
+  -webkit-background-clip: initial;
+  background-clip: initial;
+  color: var(--muted-foreground);
+}
