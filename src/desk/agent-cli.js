@@ -4,6 +4,7 @@ import { createClientHederaSigner } from '@x402/hedera';
 import { executeTestnetSwap, readTreasuryHbar, runAgent } from './agent.js';
 import { aggregateBooks } from './books.js';
 import { buyVerdict } from './buy.js';
+import { buyX402Resource } from './generic-buy.js';
 import { HEDERA_ENTITY_ID } from './brief.js';
 import { createLedgerLogger } from './ledger.js';
 import { PAYMENT_NETWORK } from './offer.js';
@@ -40,13 +41,15 @@ try {
       verdict: { type: 'string' },
       amount: { type: 'string', default: '0.1' },
       'dry-run': { type: 'boolean', default: false },
+      inference: { type: 'boolean', default: false },
       help: { type: 'boolean', short: 'h' },
     },
   });
   if (values.help) {
-    console.log('Usage: npm run desk:agent -- --verdict <Hedera pool ID> [--amount <HBAR>] [--dry-run]');
+    console.log('Usage: npm run desk:agent -- --verdict <Hedera pool ID> [--amount <HBAR>] [--dry-run] [--inference]');
     console.log('  Live: pays 0.01 testnet USDC for the verdict, applies guardrails,');
     console.log('  executes a SaucerSwap V2 testnet swap on SUPPLY/TOP_PICK, logs all to HCS.');
+    console.log('  --inference also buys a Rhizo model rationale over x402 (0.003 USDC) and logs it as cost_out.');
   } else if (!values.verdict) {
     throw new Error('Pass --verdict <Hedera pool ID>');
   } else if (!HEDERA_ENTITY_ID.test(values.verdict)) {
@@ -90,6 +93,32 @@ try {
           getTreasuryHbar,
           executeSwap: (hbarAmount) => executeTestnetSwap({ client: buyerClient, buyerId, hbarAmount }),
           logLedger: createLedgerLogger(operatorClient, process.env.HEDERA_HCS_TOPIC_ID),
+          buyInference: values.inference ? async ({ poolId, verdict, reason, asset }) => {
+            const model = process.env.RHIZO_MODEL ?? 'nvidia/nemotron-3.5-bolt';
+            const bought = await buyX402Resource({
+              signer,
+              method: 'POST',
+              url: process.env.RHIZO_URL ?? 'https://api.rhizo.reza.dev/v1/chat/completions',
+              body: {
+                model,
+                messages: [
+                  { role: 'system', content: 'You are a concise risk analyst for an autonomous Hedera liquidity trader. Answer in at most 2 sentences.' },
+                  { role: 'user', content: `Pool ${asset} (${poolId}) verdict ${verdict}. Engine reason: ${reason}. Explain why an agent would ${verdict === 'AVOID' ? 'refuse' : 'supply'} and the main risk.` },
+                ],
+                max_tokens: 120,
+              },
+              network: 'hedera:testnet',
+              asset: '0.0.429274',
+              maxAmountAtomic: process.env.RHIZO_MAX_ATOMIC ?? '10000',
+            });
+            return {
+              model,
+              text: bought.resource?.choices?.[0]?.message?.content ?? '',
+              amountAtomic: bought.amountAtomic,
+              asset: bought.asset,
+              settlement: bought.settlement,
+            };
+          } : null,
         });
         let books = null;
         try {

@@ -189,7 +189,18 @@ verdict purchase), and `trade` (executed swap or guardrail rejection).
 npm run desk:agent -- --verdict 0.0.3951117 --dry-run   # decide only, no payment or tx
 npm run desk:agent -- --verdict 0.0.3951117             # pay, decide, execute, log
 npm run desk:agent -- --verdict 0.0.8315114             # AVOID: buys data, refuses to trade
+npm run desk:agent -- --verdict 0.0.3951117 --inference # + buy a Rhizo model rationale over x402
 ```
+
+Both paid endpoints are **retry-safe**: send an `Idempotency-Key` header and
+a settled response is replayed without a second charge
+(`HubX-Idempotent-Replay: true`), so a buyer retrying after a lost response
+never pays twice. Our own buyer CLI sends a fresh key per purchase
+(override with `HUBX_IDEMPOTENCY_KEY`). With `--inference` the trader also
+buys a fulfilled model rationale from Rhizo (`nvidia/nemotron-3.5-bolt`,
+0.003 USDC testnet) over the generic x402 rail (`src/desk/generic-buy.js`)
+and books it as `cost_out` — the deterministic guardrails still decide;
+the model only explains.
 
 | Guardrail | Rule |
 | --- | --- |

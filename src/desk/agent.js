@@ -154,7 +154,7 @@ export async function readTreasuryHbar({ mirrorBase = 'https://testnet.mirrornod
  */
 export async function runAgent({
   poolId, requestedHbar = 0.1, dryRun = false, nowMs = Date.now(),
-  buyVerdictFn, readLocalVerdict, getTreasuryHbar, executeSwap, logLedger,
+  buyVerdictFn, readLocalVerdict, getTreasuryHbar, executeSwap, logLedger, buyInference = null,
 }) {
   if (dryRun) {
     const route = await readLocalVerdict(poolId);
@@ -178,6 +178,32 @@ export async function runAgent({
     type: 'cost_out',
     details: { actor: 'hubx-trader', kind: 'verdict_purchase', poolId, amountAtomic, asset: PAYMENT_ASSET, paymentTransaction: purchase.settlement.transaction },
   }));
+
+  // Optional paid inference (e.g. Rhizo over x402): the trader buys a model
+  // rationale for its books. The trade decision stays deterministic — the
+  // model explains, guardrails decide. Failure never blocks execution.
+  let inference = null;
+  let inferenceError = null;
+  if (buyInference) {
+    try {
+      const bought = await buyInference({ poolId, verdict: route.label, reason: route.reason, asset: route.asset });
+      inference = {
+        model: bought.model,
+        text: String(bought.text ?? '').slice(0, 280),
+        amountAtomic: bought.amountAtomic,
+        asset: bought.asset,
+        transaction: bought.settlement?.transaction ?? null,
+      };
+      if (inference.transaction) {
+        events.push(await logLedger({
+          type: 'cost_out',
+          details: { actor: 'hubx-trader', kind: 'inference_purchase', provider: 'rhizo', model: bought.model, amountAtomic: bought.amountAtomic, asset: bought.asset, paymentTransaction: inference.transaction },
+        }));
+      }
+    } catch (error) {
+      inferenceError = error.message;
+    }
+  }
 
   const treasuryHbar = await getTreasuryHbar();
   const decision = decide({ verdictLabel: route.label, verdictAsOf: route.ts, nowMs, treasuryHbar, requestedHbar });
@@ -208,7 +234,7 @@ export async function runAgent({
   return {
     mode: 'live', poolId, verdict: resource.verdict, routeId: route.id,
     settlementTransaction: purchase.settlement.transaction,
-    treasuryHbar, decision, swap, swapError,
+    treasuryHbar, decision, swap, swapError, inference, inferenceError,
     ledgerSequences: events.map((event) => event.sequence),
   };
 }

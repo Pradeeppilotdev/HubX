@@ -184,7 +184,7 @@ export function createDeskApp({ paymentServer, payTo, logLedger, topicId, verdic
         rest: { verdict: `${base}${VERDICT_PATH}`, market: `${base}${MARKET_PATH}`, pools: `${base}/v1/pools` },
         mcp: `${base}/mcp`,
       },
-      payments: { scheme: 'exact', network: PAYMENT_NETWORK, asset: PAYMENT_ASSET, priceAtomic: BRIEF_PRICE_ATOMIC },
+      payments: { scheme: 'exact', network: PAYMENT_NETWORK, asset: PAYMENT_ASSET, priceAtomic: BRIEF_PRICE_ATOMIC, idempotency: { header: 'Idempotency-Key', replay: 'settled responses replay without a second charge' } },
       ledger: { network: PAYMENT_NETWORK, topicId },
       ...(erc8004 ? { erc8004: { chainId: erc8004.chainId, registry: erc8004.registry, agentId: erc8004.agentId } } : {}),
       ens: process.env.HUBX_ENS_NAME ?? null,
@@ -203,6 +203,15 @@ export function createDeskApp({ paymentServer, payTo, logLedger, topicId, verdic
       return response.status(500).json({ jsonrpc: '2.0', id: request.body?.id ?? null, error: { code: -32603, message: error.message } });
     }
   });
+  // Idempotency replay (Shopper-verified pattern): a settled response is
+  // stored per Idempotency-Key and replayed on retry instead of charging
+  // the buyer a second time. In-memory, single-instance by design.
+  const idempotentCache = new Map();
+  function cacheResult(cacheKey, result) {
+    if (!cacheKey || !result) return;
+    if (idempotentCache.size > 500) idempotentCache.delete(idempotentCache.keys().next().value);
+    idempotentCache.set(cacheKey, result);
+  }
   function paidRoute(path, queryKey, entity, getResult, { preload = false } = {}) {
     app.get(path, async (request, response, next) => {
       if (request.method !== 'GET') return response.set('Allow', 'GET').status(405).end();
@@ -211,7 +220,14 @@ export function createDeskApp({ paymentServer, payTo, logLedger, topicId, verdic
         return response.status(400).json({ error: `Pass one Hedera ${entity} ID as ${queryKey}` });
       }
       response.set('Cache-Control', 'no-store');
-      const state = { asset, path, response, requestTarget: request.originalUrl };
+      const rawKey = request.headers['idempotency-key'];
+      const idempotencyKey = typeof rawKey === 'string' && rawKey.length >= 1 && rawKey.length <= 128 ? rawKey : null;
+      const cacheKey = idempotencyKey ? `${path}:${asset}:${idempotencyKey}` : null;
+      if (cacheKey && idempotentCache.has(cacheKey)) {
+        response.set('HubX-Idempotent-Replay', 'true');
+        return response.json(idempotentCache.get(cacheKey));
+      }
+      const state = { asset, path, response, requestTarget: request.originalUrl, cacheKey };
       if (preload) {
         try {
           state.result = await getResult(asset);
@@ -226,6 +242,7 @@ export function createDeskApp({ paymentServer, payTo, logLedger, topicId, verdic
       const state = requests.getStore();
       try {
         state.result ??= await getResult(state.asset);
+        cacheResult(state.cacheKey, state.result);
         response.json(state.result);
       } catch (error) {
         console.error(`HubX ${path}: ${error.message}`);

@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { x402Client, x402HTTPClient } from '@x402/core/client';
 import { ExactHederaScheme } from '@x402/hedera/exact/client';
 import { HEDERA_ENTITY_ID } from './brief.js';
@@ -29,8 +30,9 @@ async function buyDeskResource(tokenId, path, queryKey, {
   const url = new URL(path, origin === undefined ? `http://127.0.0.1:${port}` : requireHttpsOrigin(origin));
   url.searchParams.set(queryKey, tokenId);
   const http = new x402HTTPClient(new x402Client().register(PAYMENT_NETWORK, new ExactHederaScheme(signer)));
+  const idempotencyKey = process.env.HUBX_IDEMPOTENCY_KEY || randomUUID();
   const get = (headers = {}) => fetchImpl(url, {
-    headers: { Accept: 'application/json', ...headers },
+    headers: { Accept: 'application/json', 'Idempotency-Key': idempotencyKey, ...headers },
     redirect: 'error',
     signal: AbortSignal.timeout(45_000),
   });
@@ -91,6 +93,7 @@ async function buyDeskResource(tokenId, path, queryKey, {
   return {
     [path === VERDICT_PATH ? 'verdict' : 'brief']: resource,
     settlement,
+    idempotencyKey,
     hashScanPayment: hashScanTransaction(settlement.transaction),
     ledger: {
       hashScanMessageTransaction: paid.headers.get('hubx-ledger-transaction'),

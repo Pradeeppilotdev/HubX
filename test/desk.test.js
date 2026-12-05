@@ -239,6 +239,72 @@ test('paid verdict returns the scored pool and logs its settlement, while missin
   assert.equal(result.ledger.message, message);
 });
 
+test('settled verdict replays per Idempotency-Key without a second charge', async (t) => {
+  const poolId = '0.0.3951117';
+  const route = {
+    id: `lp-${poolId}`, lane: 'route', asset: 'SAUCE/HBAR', chain: 'hedera',
+    label: 'TOP_PICK', reason: 'Steady fees', readings: { poolId }, ts: '2026-12-05T04:00:00Z',
+  };
+  const directory = await mkdtemp(join(tmpdir(), 'hubx-verdict-'));
+  t.after(() => rm(directory, { recursive: true, force: true }));
+  const verdictPath = join(directory, 'routes.json');
+  await writeFile(verdictPath, JSON.stringify([route]));
+  const publicOrigin = 'https://hubx.example';
+  let settled = 0;
+  const paymentServer = new x402ResourceServer({
+    async getSupported() {
+      return { kinds: [{ x402Version: 2, scheme: 'exact', network: PAYMENT_NETWORK, extra: offer.extra }], extensions: [], signers: {} };
+    },
+    async verify() { return { isValid: true, payer: '0.0.500' }; },
+    async settle() {
+      settled++;
+      return { success: true, network: PAYMENT_NETWORK, transaction: '0.0.502@1796400000.000000001', amount: BRIEF_PRICE_ATOMIC, payer: '0.0.500' };
+    },
+  });
+  paymentServer.register(PAYMENT_NETWORK, new ExactHederaScheme({
+    defaultAssets: { [PAYMENT_NETWORK]: { asset: TESTNET_USDC, decimals: 6 } },
+  }));
+  const app = createDeskApp({
+    paymentServer, payTo: recipientId, topicId: '0.0.601', verdictPath, publicOrigin,
+    async logLedger() {
+      return { hashScanMessageTransaction: 'x', hashScanTopic: 'y', sequence: '1', message: 'z' };
+    },
+  });
+  const server = app.listen(0, '127.0.0.1');
+  t.after(() => new Promise(resolve => server.close(resolve)));
+  await once(server, 'listening');
+  const { port } = server.address();
+
+  process.env.HUBX_IDEMPOTENCY_KEY = 'shopper-retry-key-1';
+  t.after(() => { delete process.env.HUBX_IDEMPOTENCY_KEY; });
+  const bought = await buyVerdict(poolId, {
+    origin: publicOrigin,
+    recipientId,
+    fetchImpl(url, options) {
+      const local = new URL(url.pathname + url.search, `http://127.0.0.1:${port}`);
+      return fetch(local, {
+        ...options,
+        headers: { ...options.headers, 'X-Forwarded-Proto': 'http', 'X-Forwarded-Host': 'fixture.invalid' },
+      });
+    },
+    signer: {
+      accountId: '0.0.500',
+      async createPartiallySignedTransferTransaction() { return 'fixture-signed-transfer'; },
+    },
+  });
+  assert.equal(bought.idempotencyKey, 'shopper-retry-key-1');
+  assert.equal(settled, 1);
+
+  // Retry with the same key and no payment: replayed, not re-charged.
+  const replay = await fetch(`http://127.0.0.1:${port}/verdict?asset=${poolId}`, {
+    headers: { 'Idempotency-Key': 'shopper-retry-key-1' },
+  });
+  assert.equal(replay.status, 200);
+  assert.equal(replay.headers.get('hubx-idempotent-replay'), 'true');
+  assert.equal((await replay.json()).verdict, 'TOP_PICK');
+  assert.equal(settled, 1);
+});
+
 test('ledger rejects invalid envelopes before any network request', async () => {
   const logLedger = createLedgerLogger(null, '0.0.601');
   await assert.rejects(logLedger({ type: 'other', details: {} }), /supported type/);

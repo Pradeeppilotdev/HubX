@@ -104,6 +104,30 @@ describe('runAgent loop', () => {
     assert.equal(logged[2].details.status, 'EXECUTED');
   });
 
+  test('paid inference is booked as cost_out and never blocks the trade decision', async () => {
+    const logged = [];
+    const result = await runAgent({
+      poolId: '0.0.3951117',
+      requestedHbar: 0.5,
+      nowMs: NOW,
+      buyVerdictFn: async () => purchase,
+      buyInference: async () => ({
+        model: 'nvidia/nemotron-3.5-bolt',
+        text: 'Fees beat IL at this range.',
+        amountAtomic: '3000',
+        asset: '0.0.429274',
+        settlement: { transaction: '0.0.7162784@1796400000.000000001', amount: '3000' },
+      }),
+      getTreasuryHbar: async () => 5,
+      executeSwap: async () => ({ amountOutUsdcRaw: '640000', priceUsdPerHbar: 0.128, transactionId: '0.0.501-1-2' }),
+      logLedger: async (event) => { logged.push(event); return { sequence: String(logged.length) }; },
+    });
+    assert.equal(result.inference.text, 'Fees beat IL at this range.');
+    assert.equal(result.decision.action, 'trade');
+    assert.deepEqual(logged.map((e) => e.type), ['fee_in', 'cost_out', 'cost_out', 'trade']);
+    assert.equal(logged[2].details.kind, 'inference_purchase');
+  });
+
   test('AVOID verdict buys data but the guardrail refuses execution', async () => {
     const logged = [];
     let executed = false;
