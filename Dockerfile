@@ -7,6 +7,7 @@ RUN npm ci --ignore-scripts
 
 COPY src ./src
 COPY routes ./routes
+COPY agent-registration.json ./
 
 ENV NODE_ENV=production
 EXPOSE 3000

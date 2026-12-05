@@ -25,10 +25,26 @@ and read back through a resolver.
 | `agent-endpoint[web]` (ENSIP-26) | Hosted desk origin (same as `url`) |
 | `payment-preference` (ENSIP-31) | Declare `hedera:testnet` test USDC `0.0.429274`, 0.01 per verdict call — encode per ENSIP-31 at https://docs.ens.domains/ensip/31 and verify by reading it back |
 
-Optional if time permits: ENSIP-28 `accounts[...]` for the trader account
-`0.0.11740066` with signed consent, and ENSIP-25 `agent-registration[...]`
-once an ERC-8004 registration exists. Do not set records HubX cannot honor
-(e.g. no MCP/A2A endpoint is claimed — the desk is REST + x402 today).
+ERC-8004 linkage is ready: HubX Trader Agent is registered on Hedera
+testnet as **agentId 319** in IdentityRegistry
+`0x8004A818BFB912233c491871b3d84c89A494BD9e` (proof in
+`agent-registration.json`). Once the ENS name exists:
+
+- ENSIP-25: set the `agent-registration[...]` record for registry
+  `eip155:296:0x8004A818BFB912233c491871b3d84c89A494BD9e` to agentId `319`
+  (encode per ENSIP-25, verify by reading back through the resolver).
+- ENSIP-28 (optional): list the trader account (`0.0.11740066`,
+  `eip155:296:0x0000000000000000000000000000000000b323a2`) and desk operator
+  (`0.0.11727475`) with signed consent.
+- Fleet/EAC (stretch): create `trader.<name>` as a subname and delegate
+  record editing to the trader key via Enhanced Access Control; only
+  claim after the delegation is verified on-chain.
+- MCP/A2A endpoints are live on the desk (`/mcp`,
+  `/.well-known/agent.json`) — point `agent-endpoint[...]` records at the
+  hosted origin once deployed.
+- After setting records, rerun `npm run desk:register-agent` with
+  `HUBX_AGENT_ID=319` and `HUBX_ENS_NAME=<name>` so the ERC-8004 file
+  names the ENS name back.
 
 ## Verify (required before claiming in submission)
 
@@ -40,6 +56,8 @@ once an ERC-8004 registration exists. Do not set records HubX cannot honor
 
 ## Status
 
+- [x] ERC-8004 registration exists (agentId 319) — ENSIP-25 record ready to set
+- [x] MCP + agent-card endpoints implemented on the desk
 - [ ] Sepolia ETH obtained
 - [ ] Name registered
 - [ ] Records set + verified

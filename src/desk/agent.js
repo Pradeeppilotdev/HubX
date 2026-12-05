@@ -1,6 +1,6 @@
 import { ContractCallQuery, ContractExecuteTransaction, Hbar, TokenAssociateTransaction } from '@hiero-ledger/sdk';
 import { aggregateBooks } from './books.js';
-import { BRIEF_PRICE_ATOMIC, TESTNET_USDC } from './offer.js';
+import { BRIEF_PRICE_ATOMIC, PAYMENT_ASSET } from './offer.js';
 
 // SaucerSwap V2 on Hedera testnet (bytecode-verified Uniswap V3 SwapRouter).
 // The liquid WHBAR/USDC fee-3000 pool is 0.0.9283328 (USDC here is the
@@ -172,11 +172,11 @@ export async function runAgent({
 
   events.push(await logLedger({
     type: 'fee_in',
-    details: { actor: 'hubx-desk', kind: 'verdict_sale', poolId, amountAtomic, asset: TESTNET_USDC, paymentTransaction: purchase.settlement.transaction },
+    details: { actor: 'hubx-desk', kind: 'verdict_sale', poolId, amountAtomic, asset: PAYMENT_ASSET, paymentTransaction: purchase.settlement.transaction },
   }));
   events.push(await logLedger({
     type: 'cost_out',
-    details: { actor: 'hubx-trader', kind: 'verdict_purchase', poolId, amountAtomic, asset: TESTNET_USDC, paymentTransaction: purchase.settlement.transaction },
+    details: { actor: 'hubx-trader', kind: 'verdict_purchase', poolId, amountAtomic, asset: PAYMENT_ASSET, paymentTransaction: purchase.settlement.transaction },
   }));
 
   const treasuryHbar = await getTreasuryHbar();

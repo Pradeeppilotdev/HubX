@@ -13,6 +13,8 @@ services:
         value: "0.0.0.0"
       - key: HUBX_MARKET_NETWORK
         value: "testnet"
+      - key: HUBX_PAYMENT_NETWORK
+        value: "hedera:testnet"
       - key: HEDERA_OPERATOR_ID
         syncValue: false
       - key: HEDERA_OPERATOR_KEY

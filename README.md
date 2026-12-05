@@ -206,6 +206,56 @@ Verified live on testnet, Dec 5, 2026 (topic `0.0.11740064`):
 - Desk page "Ledger books" reads the same HCS topic live from the Mirror
   Node and totals calls, revenue, purchases, and trade outcomes.
 
+### Discovery, identity, and bonus coverage
+
+Other agents can find and pay HubX without reading this repo:
+
+- **Agent card** at `/.well-known/agent.json` (A2A-style): skills, REST +
+  MCP endpoints, x402 price/network/asset, HCS ledger topic, ERC-8004
+  registration, and ENS name when set.
+- **MCP server** at `POST /mcp` (`tools/list`, `tools/call`): free
+  `list_pools`, `get_pool_summary`, and `get_ledger_books` tools. The full
+  verdict evidence stays on the paid x402 REST endpoint.
+- **ERC-8004 identity**: HubX Trader Agent is registered on Hedera testnet
+  in the IdentityRegistry (`0x8004A818BFB912233c491871b3d84c89A494BD9e`,
+  contract `0.0.7919997`) as **agentId 319**, wallet the trader account
+  `0.0.11740066`. Proof: `agent-registration.json`; refresh endpoints/ENS
+  name with `npm run desk:register-agent` (`HUBX_PUBLIC_ORIGIN`,
+  `HUBX_ENS_NAME`, `HUBX_AGENT_ID=319` env vars).
+
+| Hedera track bonus | HubX status |
+| --- | --- |
+| Ledger published on HCS | Done — topic `0.0.11740064`, live books on desk page |
+| On-chain identity (ERC-8004) | Done — agentId 319 (above) |
+| Discoverable by other agents | Done — agent card + MCP endpoints |
+| Reacts to live data / guardrails / HCS audit / pays own data via x402 | Done — trader agent loop, live `slot0` pricing, verdict/size/freshness guardrails |
+| Multiple agents coordinating | Desk + trader pair live; cross-team purchase being arranged |
+| Earning from other teams' agents | Pending arrangement (see Economics) |
+| Mainnet real revenue | Code-ready (next section); needs a mainnet deployment + external buyer |
+
+### Mainnet revenue mode
+
+The desk is network-selectable per deployment. Testnet remains the demo
+rail (x402.org facilitator). For real revenue, deploy a second instance
+with `HUBX_PAYMENT_NETWORK=hedera:mainnet` — settlement then uses the
+Blocky402 mainnet facilitator (`https://api.blocky402.com`, fee-payer
+sponsored) and native USDC `0.0.456858` at the same 0.01 price:
+
+```dotenv
+HUBX_PAYMENT_NETWORK=hedera:mainnet
+HEDERA_OPERATOR_ID=0.0.YOUR_MAINNET_ACCOUNT   # funded with HBAR, associated with USDC
+HEDERA_OPERATOR_KEY=YOUR_MAINNET_DER_PRIVATE_KEY
+HEDERA_HCS_TOPIC_ID=0.0.YOUR_MAINNET_TOPIC
+HUBX_PUBLIC_ORIGIN=https://YOUR_MAINNET_DESK_ORIGIN
+# HUBX_FACILITATOR_URL defaults to Blocky402 mainnet in this mode
+```
+
+The buyer needs a mainnet account associated with USDC holding at least
+0.01 USDC (network fees are facilitator-sponsored); buy with
+`HUBX_PAYMENT_NETWORK=hedera:mainnet npm run desk:buy -- --verdict <poolId>`
+against that deployment. The trader-agent *execution* leg (SaucerSwap
+swap) remains a Hedera **testnet** demonstration in both modes.
+
 ### Host the desk
 
 The repo ships a `Dockerfile` and a Render blueprint (`render.yaml`, free

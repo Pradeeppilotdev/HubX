@@ -2,7 +2,7 @@ import { x402Client, x402HTTPClient } from '@x402/core/client';
 import { ExactHederaScheme } from '@x402/hedera/exact/client';
 import { HEDERA_ENTITY_ID } from './brief.js';
 import { hashScanTransaction } from './ledger.js';
-import { BRIEF_PRICE_ATOMIC, MARKET_PATH, PAYMENT_NETWORK, requireHttpsOrigin, TESTNET_USDC, VERDICT_PATH } from './offer.js';
+import { BRIEF_PRICE_ATOMIC, MARKET_PATH, PAYMENT_NETWORK, requireHttpsOrigin, PAYMENT_ASSET, VERDICT_PATH } from './offer.js';
 
 export function buyMarketBrief(tokenId, options) {
   return buyDeskResource(tokenId, MARKET_PATH, 'tokenId', options);
@@ -47,7 +47,7 @@ async function buyDeskResource(tokenId, path, queryKey, {
     const { feePayer, assetTransferMethod = 'cryptoTransfer', splits } = candidate.extra ?? {};
     return candidate.scheme === 'exact'
       && candidate.network === PAYMENT_NETWORK
-      && candidate.asset === TESTNET_USDC
+      && candidate.asset === PAYMENT_ASSET
       && candidate.amount === BRIEF_PRICE_ATOMIC
       && candidate.payTo === recipientId
       && HEDERA_ENTITY_ID.test(feePayer)
@@ -55,7 +55,7 @@ async function buyDeskResource(tokenId, path, queryKey, {
       && assetTransferMethod === 'cryptoTransfer'
       && (splits == null || (Array.isArray(splits) && splits.length === 0));
   });
-  if (!offer) throw new Error('The desk did not offer the expected 0.01 testnet USDC payment');
+  if (!offer) throw new Error('The desk did not offer the expected 0.01 USDC payment');
 
   const payment = await http.createPaymentPayload({ ...required, accepts: [offer] });
   let paid;

@@ -1,7 +1,13 @@
 import { TopicMessageSubmitTransaction } from '@hiero-ledger/sdk';
 
+import { PAYMENT_NETWORK } from './offer.js';
+
 const ledgerTypes = new Set(['call', 'fee_in', 'cost_out', 'trade']);
-const hashScan = 'https://hashscan.io/testnet';
+const IS_MAINNET = PAYMENT_NETWORK === 'hedera:mainnet';
+const hashScan = IS_MAINNET ? 'https://hashscan.io/mainnet' : 'https://hashscan.io/testnet';
+const mirrorBase = IS_MAINNET
+  ? 'https://mainnet-public.mirrornode.hedera.com/api/v1'
+  : 'https://testnet.mirrornode.hedera.com/api/v1';
 
 export function hashScanTransaction(transactionId) {
   const normalized = transactionId.replace(/^(\d+\.\d+\.\d+)@(\d+)\.(\d+)$/, '$1-$2-$3');
@@ -29,7 +35,7 @@ export function createLedgerLogger(client, topicId) {
       sequence,
       hashScanTopic: `${hashScan}/topic/${topicId}`,
       hashScanMessageTransaction: hashScanTransaction(transaction.transactionId.toString()),
-      message: `https://testnet.mirrornode.hedera.com/api/v1/topics/${topicId}/messages/${sequence}`,
+      message: `${mirrorBase}/topics/${topicId}/messages/${sequence}`,
     };
   };
 }

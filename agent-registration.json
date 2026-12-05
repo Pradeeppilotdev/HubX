@@ -1,0 +1,17 @@
+{
+  "registry": "0x8004A818BFB912233c491871b3d84c89A494BD9e",
+  "contractId": "0.0.7919997",
+  "chainId": 296,
+  "agentId": "319",
+  "trader": "0.0.11740066",
+  "evm": "0x0000000000000000000000000000000000b323a2",
+  "baseUrl": "https://github.com/Pradeeppilotdev/HubX",
+  "txs": [
+    {
+      "call": "setAgentURI",
+      "transactionId": "0.0.11740066@1796453883.403794919"
+    }
+  ],
+  "at": "2026-12-05T06:58:10.040Z",
+  "registerTransaction": "0.0.11740066@1796453753.616905178"
+}

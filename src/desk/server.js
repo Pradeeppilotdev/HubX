@@ -8,9 +8,13 @@ import express from 'express';
 import { HEDERA_ENTITY_ID, makePaymentAudit, readMarketBrief } from './brief.js';
 import { createLedgerLogger, hashScanTransaction } from './ledger.js';
 import { readPoolSummaries, readPoolVerdict } from './verdict.js';
-import { BRIEF_PRICE_ATOMIC, MARKET_PATH, PAYMENT_NETWORK, requireHttpsOrigin, TESTNET_USDC, VERDICT_PATH } from './offer.js';
+import { aggregateBooks } from './books.js';
+import { handleMcp } from './mcp.js';
+import { readFileSync } from 'node:fs';
+import { BRIEF_PRICE_ATOMIC, MARKET_PATH, PAYMENT_NETWORK, requireHttpsOrigin, PAYMENT_ASSET, VERDICT_PATH } from './offer.js';
 
-const FACILITATOR_URL = 'https://x402.org/facilitator';
+const FACILITATOR_URL = process.env.HUBX_FACILITATOR_URL
+  ?? (PAYMENT_NETWORK === 'hedera:mainnet' ? 'https://api.blocky402.com' : 'https://x402.org/facilitator');
 const publicDirectory = fileURLToPath(new URL('./public/', import.meta.url));
 
 function entityId(name, value) {
@@ -31,17 +35,15 @@ function start() {
   const operatorId = entityId('HEDERA_OPERATOR_ID', process.env.HEDERA_OPERATOR_ID);
   const topicId = entityId('HEDERA_HCS_TOPIC_ID', process.env.HEDERA_HCS_TOPIC_ID);
   const payTo = entityId('HUBX_PAY_TO', process.env.HUBX_PAY_TO ?? operatorId);
-  if (process.env.HUBX_MARKET_NETWORK && process.env.HUBX_MARKET_NETWORK !== 'testnet') {
-    throw new Error('The paid desk supports Hedera testnet only');
-  }
   const port = Number(process.env.PORT ?? 3000);
   if (!Number.isInteger(port) || port < 1 || port > 65535) throw new Error('Set PORT to an available port number');
 
-  const client = Client.forTestnet().setOperator(operatorId, readOperatorKey(process.env.HEDERA_OPERATOR_KEY));
+  const hederaClient = PAYMENT_NETWORK === 'hedera:mainnet' ? Client.forMainnet() : Client.forTestnet();
+  const client = hederaClient.setOperator(operatorId, readOperatorKey(process.env.HEDERA_OPERATOR_KEY));
   const logLedger = createLedgerLogger(client, topicId);
   const paymentServer = new x402ResourceServer(new HTTPFacilitatorClient({ url: FACILITATOR_URL }));
   paymentServer.register(PAYMENT_NETWORK, new ExactHederaScheme({
-    defaultAssets: { [PAYMENT_NETWORK]: { asset: TESTNET_USDC, decimals: 6 } },
+    defaultAssets: { [PAYMENT_NETWORK]: { asset: PAYMENT_ASSET, decimals: 6 } },
   }));
   const app = createDeskApp({
     paymentServer, payTo, logLedger, topicId,
@@ -100,7 +102,7 @@ export function createDeskApp({ paymentServer, payTo, logLedger, topicId, verdic
     scheme: 'exact',
     network: PAYMENT_NETWORK,
     payTo,
-    price: { asset: TESTNET_USDC, amount: BRIEF_PRICE_ATOMIC },
+    price: { asset: PAYMENT_ASSET, amount: BRIEF_PRICE_ATOMIC },
   }];
   const httpServer = new x402HTTPResourceServer(paymentServer, {
     [`GET ${MARKET_PATH}`]: {
@@ -135,11 +137,70 @@ export function createDeskApp({ paymentServer, payTo, logLedger, topicId, verdic
       response.json({
         pools,
         offer: { path: VERDICT_PATH, amountAtomic: BRIEF_PRICE_ATOMIC, network: PAYMENT_NETWORK },
-        ledger: { topicId, asset: TESTNET_USDC, network: PAYMENT_NETWORK },
+        ledger: { topicId, asset: PAYMENT_ASSET, network: PAYMENT_NETWORK },
       });
     } catch (error) {
       console.error(`HubX pools: ${error.message}`);
       response.status(503).json({ error: 'Pool verdicts unavailable' });
+    }
+  });
+  // Agent discovery: A2A-style agent card + MCP tools (free summaries;
+  // the full verdict evidence remains the paid x402 REST endpoint).
+  let erc8004 = null;
+  try {
+    erc8004 = JSON.parse(readFileSync(new URL('../../agent-registration.json', import.meta.url), 'utf8'));
+  } catch { /* identity not registered yet */ }
+  const mirrorBase = PAYMENT_NETWORK === 'hedera:mainnet'
+    ? 'https://mainnet-public.mirrornode.hedera.com/api/v1'
+    : 'https://testnet.mirrornode.hedera.com/api/v1';
+  async function readBooks() {
+    const response = await fetch(`${mirrorBase}/topics/${topicId}/messages?limit=100&order=desc`);
+    if (!response.ok) throw new Error(`Mirror Node topic read failed: HTTP ${response.status}`);
+    const body = await response.json();
+    const events = (body.messages ?? []).map((message) => {
+      try {
+        return JSON.parse(Buffer.from(message.message, 'base64').toString('utf8'));
+      } catch {
+        return null;
+      }
+    }).filter(Boolean);
+    return { topicId, ...aggregateBooks(events) };
+  }
+  app.get('/.well-known/agent.json', (request, response) => {
+    const base = origin ?? `http://${request.headers.host}`;
+    response.json({
+      name: 'HubX',
+      description: 'Market desk for agents on Hedera: evidence-backed SaucerSwap pool verdicts (TOP_PICK/SUPPLY/WAIT/AVOID) scored from 60 days of swaps, fees, IL, LARI rewards, and token trust against native staking. Trader agent executes under guardrails; all steps logged to HCS.',
+      url: base,
+      preferredTransport: 'HTTP',
+      protocolVersion: '0.3.0',
+      skills: [{
+        id: 'pool-verdict',
+        name: 'SaucerSwap pool verdict',
+        description: 'Full verdict and scoring evidence for one Hedera liquidity pool, paid per call via x402.',
+        tags: ['hedera', 'defi', 'saucerswap', 'x402', 'liquidity'],
+      }],
+      endpoints: {
+        rest: { verdict: `${base}${VERDICT_PATH}`, market: `${base}${MARKET_PATH}`, pools: `${base}/v1/pools` },
+        mcp: `${base}/mcp`,
+      },
+      payments: { scheme: 'exact', network: PAYMENT_NETWORK, asset: PAYMENT_ASSET, priceAtomic: BRIEF_PRICE_ATOMIC },
+      ledger: { network: PAYMENT_NETWORK, topicId },
+      ...(erc8004 ? { erc8004: { chainId: erc8004.chainId, registry: erc8004.registry, agentId: erc8004.agentId } } : {}),
+      ens: process.env.HUBX_ENS_NAME ?? null,
+    });
+  });
+  app.post('/mcp', express.json({ limit: '64kb' }), async (request, response) => {
+    try {
+      const out = await handleMcp(request.body, {
+        readPools: () => readPoolSummaries({ path: verdictPath }),
+        readBooks,
+      });
+      if (out === null) return response.status(204).end();
+      return response.json(out);
+    } catch (error) {
+      console.error(`HubX mcp: ${error.message}`);
+      return response.status(500).json({ jsonrpc: '2.0', id: request.body?.id ?? null, error: { code: -32603, message: error.message } });
     }
   });
   function paidRoute(path, queryKey, entity, getResult, { preload = false } = {}) {
@@ -172,7 +233,7 @@ export function createDeskApp({ paymentServer, payTo, logLedger, topicId, verdic
       }
     });
   }
-  paidRoute(MARKET_PATH, 'tokenId', 'token', (tokenId) => readMarketBrief(tokenId, { network: 'testnet' }));
+  paidRoute(MARKET_PATH, 'tokenId', 'token', (tokenId) => readMarketBrief(tokenId, { network: PAYMENT_NETWORK === 'hedera:mainnet' ? 'mainnet' : 'testnet' }));
   paidRoute(VERDICT_PATH, 'asset', 'pool', async (asset) => {
     const route = await readPoolVerdict(asset, { path: verdictPath });
     if (!route) return null;

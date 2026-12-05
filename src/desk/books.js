@@ -1,4 +1,4 @@
-import { TESTNET_USDC } from './offer.js';
+import { PAYMENT_ASSET } from './offer.js';
 
 /**
  * Aggregate HubX HCS ledger events into readable books.
@@ -19,8 +19,8 @@ export function aggregateBooks(events) {
     books.events++;
     const details = event.details ?? {};
     if (event.type === 'call') books.calls++;
-    else if (event.type === 'fee_in' && details.asset === TESTNET_USDC) books.feeInUsdcAtomic += BigInt(details.amountAtomic ?? 0);
-    else if (event.type === 'cost_out' && details.asset === TESTNET_USDC) books.costOutUsdcAtomic += BigInt(details.amountAtomic ?? 0);
+    else if (event.type === 'fee_in' && details.asset === PAYMENT_ASSET) books.feeInUsdcAtomic += BigInt(details.amountAtomic ?? 0);
+    else if (event.type === 'cost_out' && details.asset === PAYMENT_ASSET) books.costOutUsdcAtomic += BigInt(details.amountAtomic ?? 0);
     else if (event.type === 'trade') {
       if (details.status === 'EXECUTED') books.tradesExecuted++;
       else if (details.status === 'REJECTED') books.tradesRejected++;
