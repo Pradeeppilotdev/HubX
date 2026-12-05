@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#09090b">
-  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%2318181b'/%3E%3Ctext x='16' y='22' font-family='sans-serif' font-size='16' font-weight='700' fill='%23fafafa' text-anchor='middle'%3EH%3C/text%3E%3C/svg%3E">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%2317121f'/%3E%3Cpath d='M8 7v18M8 16h6M15 7l9 18M24 7l-9 18' stroke='white' stroke-width='3.4' stroke-linecap='round' fill='none'/%3E%3C/svg%3E">
   <title>HubX · Hedera liquidity desk</title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -16,34 +16,41 @@
   <div class="app-shell">
   <header class="masthead">
     <div class="masthead-inner">
-      <a class="wordmark" href="/" aria-label="HubX home"><span class="brand-mark" aria-hidden="true">H</span>HubX</a>
+      <a class="wordmark" href="/" aria-label="HubX home"><span class="brand-mark" aria-hidden="true"><svg viewBox="0 0 32 32"><g class="hx-h"><path pathLength="100" d="M8 7v18M8 16h6"/></g><g class="hx-x"><path pathLength="100" d="M15 7l9 18M24 7l-9 18"/></g></svg></span>HubX</a>
       <nav class="rail-nav" aria-label="Desk sections">
         <p class="rail-group">Desk</p>
-        <a href="#desk"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m12 2 9 4.9-9 4.9-9-4.9L12 2Z"/><path d="m3 11.9 9 4.9 9-4.9"/><path d="m3 16.9 9 4.9 9-4.9"/></svg>Verdicts</a>
-        <a href="#lanes"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></svg>All lanes</a>
-        <a href="#books"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 4h6a4 4 0 0 1 4 4v13a3 3 0 0 0-3-3H2V4Z"/><path d="M22 4h-6a4 4 0 0 0-4 4v13a3 3 0 0 1 3-3h7V4Z"/></svg>Ledger books</a>
-        <a href="#proof-heading"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 22s8-3.6 8-10V5l-8-3-8 3v7c0 6.4 8 10 8 10Z"/><path d="m9 11.5 2 2 4-4.5"/></svg>Proof</a>
+        <a href="#desk" data-nav="verdicts"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m12 2 9 4.9-9 4.9-9-4.9L12 2Z"/><path d="m3 11.9 9 4.9 9-4.9"/><path d="m3 16.9 9 4.9 9-4.9"/></svg>Verdicts</a>
+        <a href="#lanes" data-nav="lanes"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></svg>All lanes</a>
+        <a href="#ask" data-nav="ask"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M21 11.5a8.38 8.38 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.38 8.38 0 0 1-3.8-.9L3 21l1.9-5.7a8.38 8.38 0 0 1-.9-3.8 8.5 8.5 0 0 1 4.7-7.6 8.38 8.38 0 0 1 3.8-.9h.5a8.48 8.48 0 0 1 8 8v.5Z"/></svg>Ask desk</a>
+        <a href="#books" data-nav="books"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 4h6a4 4 0 0 1 4 4v13a3 3 0 0 0-3-3H2V4Z"/><path d="M22 4h-6a4 4 0 0 0-4 4v13a3 3 0 0 1 3-3h7V4Z"/></svg>Ledger books</a>
+        <a href="#proof-heading" data-nav="proof"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 22s8-3.6 8-10V5l-8-3-8 3v7c0 6.4 8 10 8 10Z"/><path d="m9 11.5 2 2 4-4.5"/></svg>Proof</a>
       </nav>
       <div class="networks" aria-label="Networks">
         <span><i class="dot" aria-hidden="true"></i> Mainnet data</span>
         <span><i class="dot testnet" aria-hidden="true"></i> Testnet payments</span>
       </div>
-      <div class="rail-id">
-        <p class="rail-id-label">Identity</p>
-        <a href="https://sepolia.app.ens.domains/hubxdesk.eth" target="_blank" rel="noopener">hubxdesk.eth ↗</a>
-        <a href="https://hashscan.io/testnet/contract/0.0.7919997" target="_blank" rel="noopener">ERC-8004 agent #319 ↗</a>
-        <a href="https://hashscan.io/testnet/topic/0.0.11740064" target="_blank" rel="noopener">HCS ledger ↗</a>
+      <div class="sidebar-bottom">
+        <div class="rail-quick">
+          <p class="rail-group">Quick actions</p>
+          <a href="#desk" data-nav="verdicts"><span>Buy a verdict</span><strong>0.01 USDC</strong></a>
+          <a href="#ask" data-nav="ask"><span>Ask the desk</span><strong>x402</strong></a>
+          <a href="https://hashscan.io/testnet/topic/0.0.11740064" target="_blank" rel="noopener"><span>Ledger topic</span><strong>↗</strong></a>
+        </div>
+      <div class="rail-id agent-card">
+        <p class="rail-id-label">Agent identity <span class="live-dot" role="img" aria-label="online"></span></p>
+        <a class="agent-id-link" href="https://sepolia.app.ens.domains/hubxdesk.eth" target="_blank" rel="noopener"><span>ENS name</span><strong>hubxdesk.eth ↗</strong></a>
+        <a class="agent-id-link" href="https://hashscan.io/testnet/contract/0.0.7919997" target="_blank" rel="noopener"><span>ERC-8004 agent</span><strong>#319 ↗</strong></a>
+        <a class="agent-id-link" href="https://hashscan.io/testnet/topic/0.0.11740064" target="_blank" rel="noopener"><span>HCS ledger</span><strong>0.0.11740064 ↗</strong></a>
+      </div>
       </div>
     </div>
   </header>
 
   <main class="main-col">
     <header class="topbar">
-      <span class="crumb">HubX <span>/</span> Market desk</span>
+      <span class="crumb"><a href="/">HubX</a> Market desk</span>
       <span class="topbar-chips">
         <label class="theme-toggle"><input type="checkbox" id="theme-toggle" aria-label="Switch between light and dark theme"><span>Dark</span></label>
-        <a href="https://sepolia.app.ens.domains/hubxdesk.eth" target="_blank" rel="noopener">hubxdesk.eth</a>
-        <span class="chip">ERC-8004 #319</span>
       </span>
     </header>
     <div class="wrap">
@@ -67,23 +74,23 @@
     </button>
 
     <section class="kpis" aria-label="Key numbers">
-      <div class="kpi"><dt>Top pick</dt><dd id="kpi-top-value">—</dd><p id="kpi-top-sub">Loading…</p></div>
-      <div class="kpi"><dt>Routes scored</dt><dd id="kpi-routes-value">—</dd><p id="kpi-routes-sub">SaucerSwap pools</p></div>
+      <div class="kpi"><dt>Pools scored</dt><dd id="kpi-routes-value">—</dd><p id="kpi-routes-sub">SaucerSwap pools</p></div>
+      <div class="kpi"><dt>Blocked by guardrails</dt><dd id="kpi-blocked-value">—</dd><p id="kpi-blocked-sub">trades refused</p></div>
       <div class="kpi"><dt>Paid calls</dt><dd id="kpi-calls-value">—</dd><p id="kpi-calls-sub">fee_in revenue</p></div>
       <div class="kpi"><dt>Ledger events</dt><dd id="kpi-ledger-value">—</dd><p id="kpi-ledger-sub">trades + blocks</p></div>
     </section>
 
     <p id="status" class="load-status" role="status">Loading saved verdicts…</p>
-    <div class="lane-switch" role="tablist" aria-label="HubX lanes">
-      <button type="button" data-screen="routes" aria-pressed="true">Routes</button>
+    <div class="lane-switch" id="lanes" role="tablist" aria-label="HubX lanes">
+      <button type="button" data-screen="routes" aria-pressed="true">DeFi routes</button>
       <button type="button" data-screen="eth" aria-pressed="false">ETH</button>
-      <button type="button" data-screen="meme" aria-pressed="false">Memes</button>
-      <button type="button" data-screen="price" aria-pressed="false">Price</button>
-      <button type="button" data-screen="oracle" aria-pressed="false">Oracle</button>
+      <button type="button" data-screen="meme" aria-pressed="false">Native memes</button>
+      <button type="button" data-screen="price" aria-pressed="false">PriceLine</button>
+      <button type="button" data-screen="oracle" aria-pressed="false" title="Live HBAR/USD price checks vs pools">Oracle</button>
       <span class="risk-switch" role="group" aria-label="Risk profile">
-        <button type="button" data-risk="conservative" aria-pressed="false">Conservative</button>
-        <button type="button" data-risk="balanced" aria-pressed="true">Balanced</button>
-        <button type="button" data-risk="aggressive" aria-pressed="false">Aggressive</button>
+        <button type="button" data-risk="conservative" aria-pressed="false" title="Strongest verdicts only · size ×0.25">Conservative</button>
+        <button type="button" data-risk="balanced" aria-pressed="true" title="Standard set · size ×1">Balanced</button>
+        <button type="button" data-risk="aggressive" aria-pressed="false" title="Everything incl. thin/untrusted · size ×1">Aggressive</button>
       </span>
     </div>
 
@@ -150,18 +157,13 @@
 
       <section class="panel all-routes" aria-labelledby="all-routes-heading">
         <header class="panel-heading"><h2 id="all-routes-heading">Every route</h2><span id="routes-count"></span></header>
-        <div class="lane-table-wrap flush">
-          <table class="lane-table">
-            <thead><tr><th>Route</th><th>Verdict</th><th>Reason</th><th>30d APR</th><th>Venue</th></tr></thead>
-            <tbody id="routes-rows"></tbody>
-          </table>
-        </div>
+        <div id="routes-rows"></div>
       </section>
     </div>
 
     <div id="screen-lane" hidden>
       <div class="lane-screen-head">
-        <h2 id="lane-title">Lane</h2>
+        <div><h2 id="lane-title">Lane</h2><p id="lane-sub" class="lane-sub"></p></div>
         <span class="lane-head-meta"><span id="lane-status" class="metric-note" role="status"></span><span id="lane-updated" class="metric-note" role="status"></span></span>
       </div>
       <div id="lane-banner" class="lane-banner" hidden></div>
@@ -174,7 +176,7 @@
       </div>
     </div>
 
-    <section class="ask-panel" aria-labelledby="ask-heading">
+    <section class="ask-panel" id="ask" aria-labelledby="ask-heading">
       <div class="books-head"><h2 id="ask-heading">Ask the desk</h2><span class="ask-price">0.05 USDC · paid x402</span></div>
       <p class="books-note">A natural-language question, answered only from the live lane verdicts above. The model may cite verdict ids that exist — never invent one — and a deterministic answer covers it when the model is unavailable. Buyers pay via any x402 client; try the request:</p>
       <div class="ask-composer">
@@ -189,6 +191,7 @@
         <button type="button" class="ask-chip" data-ask-question="What qualifies on the meme lane right now?">What qualifies on memes?</button>
         <button type="button" class="ask-chip" data-ask-question="What should I avoid this week?">What to avoid?</button>
       </div>
+      <p class="ask-cmd-label">Agent API call — what a buyer agent runs</p>
       <div class="command ask-command"><code id="ask-command"></code></div>
     </section>
 
@@ -197,10 +200,10 @@
         <h2 id="books-heading">Ledger books</h2>
         <a id="books-topic" href="#" target="_blank" rel="noopener">HCS topic <span aria-hidden="true">↗</span></a>
       </div>
-      <p class="books-note">Every paid call, agent purchase, and guarded trade is written to this Hedera Consensus Service topic. USDC amounts are aggregated exactly as logged; HBAR network fees are tracked separately.</p>
+      <p class="books-note">What the desk earned in fees, what it spent on data and inference, and every trade the agent made — all written to Hedera Consensus Service topic 0.0.11740064.</p>
       <dl class="metrics">
         <div><dt>Paid calls</dt><dd id="books-calls">—</dd></div>
-        <div><dt>Revenue (fee_in)</dt><dd id="books-feein">—</dd></div>
+        <div><dt>Fees earned</dt><dd id="books-feein">—</dd></div>
         <div><dt>Trades executed</dt><dd id="books-executed">—</dd></div>
         <div><dt>Net testnet USDC</dt><dd id="books-net">—</dd></div>
       </dl>
@@ -209,10 +212,11 @@
         <div class="chart-card">
           <div class="chart-head"><h3>Daily books</h3><span id="books-chart-caption" class="chart-caption">Loading…</span></div>
           <div class="books-chart" id="books-chart" role="img" aria-label="Daily fee_in versus cost_out bar chart"></div>
-          <div class="chart-legend"><span><i class="sq fee"></i>fee_in</span><span><i class="sq cost"></i>cost_out</span><span id="books-chart-range" class="chart-range"></span></div>
+          <div class="chart-legend"><span><i class="sq fee"></i>Earned · fee_in</span><span><i class="sq cost"></i>Spent · cost_out</span><span id="books-chart-range" class="chart-range"></span></div>
         </div>
         <div class="feed-card">
           <div class="chart-head feed-head"><h3>Agent activity</h3><span>HCS · live</span></div>
+          <p class="feed-note">Every agent method call, newest first — purchases, trades and blocks.</p>
           <ul class="books-list" id="books-list"></ul>
         </div>
       </div>
@@ -228,11 +232,6 @@
     </section>
 
     <footer class="desk-footer">
-      <div class="ids">
-        <a class="chip" href="https://sepolia.app.ens.domains/hubxdesk.eth" target="_blank" rel="noopener">hubxdesk.eth ↗</a>
-        <a class="chip" href="https://hashscan.io/testnet/contract/0.0.7919997" target="_blank" rel="noopener">ERC-8004 agent #319 ↗</a>
-        <a class="chip" href="https://hashscan.io/testnet/topic/0.0.11740064" target="_blank" rel="noopener">HCS ledger ↗</a>
-      </div>
       <p>Market data from Hedera mainnet, scored against staking. Payments and execution on Hedera testnet. Mainnet verdicts, testnet execution — labelled as such everywhere.</p>
     </footer>
     </div>

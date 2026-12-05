@@ -130,7 +130,7 @@ function renderBestCard() {
   badge.dataset.label = top.verdict;
   badge.textContent = labels[top.verdict] || top.verdict;
   text('best-name', `${top.pair}${top.version ? ` ${String(top.version).toUpperCase()}` : ''}`);
-  text('best-apr', top.apr30 != null ? `${top.apr30.toFixed(1)}%` : '—');
+  text('best-apr', top.apr30 != null ? `${top.apr30.toFixed(2)}%` : '—');
   byId('best-card').hidden = false;
 }
 
@@ -219,7 +219,10 @@ function ledgerPresent(event) {
     badge = details.status === 'EXECUTED' ? 'Executed' : 'Rejected';
     badgeLabel = details.status === 'EXECUTED' ? 'TOP_PICK' : 'AVOID';
   }
-  const sub = [event.type, kind, details.poolId].filter(Boolean).join(' · ');
+  const typeWord = event.type === 'fee_in' ? 'earned' : event.type === 'cost_out' ? 'spent'
+    : event.type === 'trade' ? String(details.status ?? 'trade').toLowerCase()
+    : event.type === 'call' ? 'called' : event.type;
+  const sub = [typeWord, kind ? kind.replaceAll('_', ' ') : '', details.poolId].filter(Boolean).join(' · ');
   return { title, badge, badgeLabel, sub };
 }
 
@@ -265,8 +268,15 @@ function renderDailyChart(events, asset) {
   }
   const chart = byId('books-chart');
   const caption = byId('books-chart-caption');
-  const days = [...byDay.entries()].sort((a, b) => a[0].localeCompare(b[0])).slice(-7);
-  if (!days.length) {
+  const activeDays = byDay.size;
+  const today = new Date();
+  today.setUTCHours(0, 0, 0, 0);
+  const days = [];
+  for (let i = 6; i >= 0; i--) {
+    const iso = new Date(today.getTime() - i * 86400000).toISOString().slice(0, 10);
+    days.push([iso, byDay.get(iso) || { fee: 0n, cost: 0n }]);
+  }
+  if (!activeDays) {
     chart.replaceChildren();
     chart.textContent = 'No daily ledger entries yet.';
     if (caption) caption.textContent = '—';
@@ -295,7 +305,7 @@ function renderDailyChart(events, asset) {
     col.append(bars, label);
     return col;
   }));
-  if (caption) caption.textContent = `${days.length} day${days.length === 1 ? '' : 's'} · fee_in ${usdc(totalFee)} · cost_out ${usdc(totalCost)}`;
+  if (caption) caption.textContent = `${activeDays} active day${activeDays === 1 ? '' : 's'} · earned ${usdc(totalFee)} · spent ${usdc(totalCost)}`;
   text('books-chart-range', `${fmtDay(days[0][0])} – ${fmtDay(days.at(-1)[0])} UTC`);
 }
 
@@ -332,9 +342,11 @@ async function loadBooks(ledger) {
     text('books-net', usdc(feeIn - costOut));
     text('books-trades', `Trader-agent trades: ${executed} executed · ${rejected} rejected by guardrails · ${events.length} ledger events read live from HCS.`);
     text('kpi-calls-value', String(calls));
-    text('kpi-calls-sub', `${usdc(feeIn)} fee_in revenue`);
+    text('kpi-calls-sub', `${usdc(feeIn)} earned in fees`);
     text('kpi-ledger-value', String(events.length));
-    text('kpi-ledger-sub', `${executed} executed · ${rejected} blocked`);
+    text('kpi-ledger-sub', 'events read live from HCS');
+    text('kpi-blocked-value', String(rejected));
+    text('kpi-blocked-sub', 'refused by guardrails');
     const list = document.getElementById('books-list');
     list.replaceChildren(...events.slice(0, 6).map(makeLedgerItem));
     renderDailyChart(events, ledger.asset);
@@ -363,12 +375,9 @@ try {
     renderDistribution(pools);
     renderBestCard();
     showPool(pools[0], offer);
-    const topPool = pools.find((pool) => pool.verdict === 'TOP_PICK') || pools[0];
     const verdictCounts = pools.reduce((counts, pool) => ({ ...counts, [pool.verdict]: (counts[pool.verdict] || 0) + 1 }), {});
-    text('kpi-top-value', topPool.pair);
-    text('kpi-top-sub', `${topPool.verdict} · ${topPool.apr30 != null ? `${topPool.apr30.toFixed(1)}% net APR (30d)` : '—'}`);
     text('kpi-routes-value', String(pools.length));
-    text('kpi-routes-sub', `${verdictCounts.TOP_PICK || 0} top pick · ${verdictCounts.SUPPLY || 0} supply · ${verdictCounts.AVOID || 0} avoid`);
+    text('kpi-routes-sub', `${verdictCounts.TOP_PICK || 0} top pick · ${verdictCounts.SUPPLY || 0} supply · ${verdictCounts.WAIT || 0} wait · ${verdictCounts.AVOID || 0} avoid`);
     document.getElementById('desk').hidden = false;
     document.getElementById('snapshot').hidden = false;
     status.hidden = true;
@@ -380,10 +389,10 @@ try {
 
 // ---- Lane screens: list-left / detail-right per lane, live-updated ----
 const LANES = {
-  eth: { title: 'ETH lane', url: '/v1/eth/verdicts', period: 120, qualifies: ['HOT', 'HOT_STRETCHED'] },
-  meme: { title: 'Meme lane', url: '/v1/meme/verdicts', period: 120, qualifies: ['TOP_PICK', 'SUPPLY', 'HOT', 'HOT_STRETCHED'] },
-  price: { title: 'Price lane', url: '/v1/price/verdicts', period: 900, qualifies: ['BUY_ZONE', 'SHORT_ZONE'] },
-  oracle: { title: 'Oracle lane', url: '/v1/oracle', period: 900, qualifies: ['OK', 'TIGHT', 'NONE'] },
+  eth: { title: 'ETH tokens', sub: 'Ethereum tokens scored from Uniswap pool momentum — free summary here, paid full lane via API.', url: '/v1/eth/verdicts', period: 120, qualifies: ['HOT', 'HOT_STRETCHED'] },
+  meme: { title: 'Native memes', sub: 'Hedera-native memecoins — trust checks, liquidity and price-shape readings.', url: '/v1/meme/verdicts', period: 120, qualifies: ['TOP_PICK', 'SUPPLY', 'HOT', 'HOT_STRETCHED'] },
+  price: { title: 'PriceLine', sub: 'Price-line entries and exits for perps (Hyperliquid) from the price lane.', url: '/v1/price/verdicts', period: 900, qualifies: ['BUY_ZONE', 'SHORT_ZONE'] },
+  oracle: { title: 'Oracle · live price checks', sub: 'Live HBAR/USD reference prices vs SaucerSwap pools — divergence WARN/BLOCK gates every trade.', url: '/v1/oracle', period: 900, qualifies: ['OK', 'TIGHT', 'NONE'] },
 };
 const laneState = { screen: 'routes', risk: 'balanced', cache: {}, selected: {}, fetchedAt: {}, query: '' };
 
@@ -603,6 +612,7 @@ async function showLaneScreen(lane) {
   byId('screen-routes').hidden = true;
   byId('screen-lane').hidden = false;
   byId('lane-title').textContent = LANES[lane].title;
+  byId('lane-sub').textContent = LANES[lane].sub;
   const banner = byId('lane-banner');
   banner.hidden = true;
   byId('lane-status').textContent = 'Loading lane…';
@@ -649,35 +659,89 @@ async function loadAllRoutes() {
       if (route.id === 'native-hbar-staking') return 'https://hashscan.io/mainnet/contract/0.0.800';
       return null;
     };
-    byId('routes-rows').replaceChildren(...data.routes.map((route) => {
-      const tr = document.createElement('tr');
-      const assetCell = document.createElement('td');
-      assetCell.textContent = route.asset;
-      const labelCell = document.createElement('td');
-      const badge = document.createElement('span');
-      badge.className = 'verdict-badge';
-      badge.dataset.label = route.label;
-      badge.textContent = route.label;
-      labelCell.append(badge);
-      const reasonCell = document.createElement('td');
-      reasonCell.textContent = route.reason || '—';
-      reasonCell.title = route.reason || '';
-      const aprCell = document.createElement('td');
-      aprCell.textContent = route.apr30 != null ? `${route.apr30.toFixed(2)}%` : '—';
-      const venueCell = document.createElement('td');
-      const venue = venueForRoute(route);
-      if (venue) {
-        const link = document.createElement('a');
-        link.href = venue;
-        link.target = '_blank';
-        link.rel = 'noopener';
-        link.textContent = 'Open ↗';
-        venueCell.append(link);
-      } else {
-        venueCell.textContent = '—';
-      }
-      tr.append(assetCell, labelCell, reasonCell, aprCell, venueCell);
-      return tr;
+    const kindForRoute = (route) => {
+      if (route.poolId) return 'SaucerSwap pool';
+      if (route.id === 'stader-hbarx') return 'Liquid staking';
+      if (route.id === 'native-hbar-staking') return 'Native staking';
+      if (/vault/i.test(route.id || '')) return 'Vault';
+      if (/bonzo|hli|lend/i.test(route.id || '')) return 'Lending';
+      return 'Protocol';
+    };
+    const grouped = new Map();
+    for (const route of data.routes) {
+      if (!grouped.has(route.label)) grouped.set(route.label, []);
+      grouped.get(route.label).push(route);
+    }
+    const groupKeys = [...VERDICT_ORDER.filter((key) => grouped.has(key)), ...[...grouped.keys()].filter((key) => !VERDICT_ORDER.includes(key))];
+    byId('routes-rows').replaceChildren(...groupKeys.map((label) => {
+      const section = document.createElement('section');
+      section.className = 'route-group';
+      section.dataset.label = label;
+      const head = document.createElement('header');
+      head.className = 'route-group-head';
+      const heading = document.createElement('h3');
+      heading.textContent = VERDICT_LABELS[label] || label;
+      const count = document.createElement('span');
+      count.className = 'route-group-count';
+      const n = grouped.get(label).length;
+      count.textContent = `${n} route${n === 1 ? '' : 's'}`;
+      const line = document.createElement('span');
+      line.className = 'route-group-line';
+      head.append(heading, count, line);
+      const grid = document.createElement('div');
+      grid.className = 'route-cards';
+      grid.replaceChildren(...grouped.get(label).map((route) => {
+        const venue = venueForRoute(route);
+        const pool = route.poolId ? currentPools.find((entry) => entry.poolId === route.poolId) : null;
+        const card = document.createElement('article');
+        card.className = 'route-card';
+        card.tabIndex = 0;
+        const open = () => {
+          if (pool && currentOffer) {
+            showPool(pool, currentOffer);
+            byId('desk').scrollIntoView({ behavior: 'smooth', block: 'start' });
+          } else if (venue) {
+            window.open(venue, '_blank', 'noopener');
+          }
+        };
+        card.addEventListener('click', open);
+        card.addEventListener('keydown', (event) => { if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); open(); } });
+        const top = document.createElement('div');
+        top.className = 'route-card-top';
+        const name = document.createElement('strong');
+        name.textContent = route.asset;
+        const apr = document.createElement('span');
+        apr.className = 'route-apr';
+        apr.textContent = route.apr30 != null ? `${route.apr30.toFixed(2)}%` : '—';
+        apr.title = '30-day net APR';
+        top.append(name, apr);
+        const badge = document.createElement('span');
+        badge.className = 'verdict-badge';
+        badge.dataset.label = route.label;
+        badge.textContent = route.label;
+        const reason = document.createElement('p');
+        reason.className = 'route-reason';
+        reason.textContent = route.reason || '—';
+        reason.title = route.reason || '';
+        const foot = document.createElement('div');
+        foot.className = 'route-card-foot';
+        const kind = document.createElement('span');
+        kind.textContent = kindForRoute(route);
+        foot.append(kind);
+        if (venue) {
+          const link = document.createElement('a');
+          link.href = venue;
+          link.target = '_blank';
+          link.rel = 'noopener';
+          link.textContent = 'Open venue ↗';
+          link.addEventListener('click', (event) => event.stopPropagation());
+          foot.append(link);
+        }
+        card.append(top, badge, reason, foot);
+        return card;
+      }));
+      section.append(head, grid);
+      return section;
     }));
   } catch {
     text('routes-count', 'unavailable');
@@ -697,11 +761,6 @@ async function reloadPools() {
     renderDistribution(pools);
     renderBestCard();
     if (pools[0]) showPool(pools[0], offer);
-    const topPool = pools.find((pool) => pool.verdict === 'TOP_PICK') || pools[0];
-    if (topPool) {
-      text('kpi-top-value', topPool.pair);
-      text('kpi-top-sub', `${topPool.verdict} · ${topPool.apr30 != null ? `${topPool.apr30.toFixed(1)}% net APR (30d)` : '—'}`);
-    }
     text('kpi-routes-value', String(pools.length));
   } catch { /* keep current list */ }
 }
@@ -786,6 +845,15 @@ for (const button of document.querySelectorAll('[data-risk]')) {
     await reloadPools();
     await loadAllRoutes();
     if (laneState.screen !== 'routes') await showLaneScreen(laneState.screen);
+  });
+}
+
+for (const link of document.querySelectorAll('a[data-nav]')) {
+  link.addEventListener('click', () => {
+    for (const candidate of document.querySelectorAll('.rail-nav a[data-nav]')) {
+      candidate.setAttribute('aria-current', String(candidate === link));
+    }
+    if (link.dataset.nav === 'verdicts') showRoutesScreen();
   });
 }
 
