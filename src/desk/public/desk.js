@@ -667,59 +667,81 @@ async function loadAllRoutes() {
       if (/bonzo|hli|lend/i.test(route.id || '')) return 'Lending';
       return 'Protocol';
     };
-    byId('routes-rows').replaceChildren(...data.routes.map((route) => {
-      const venue = venueForRoute(route);
-      const pool = route.poolId ? currentPools.find((entry) => entry.poolId === route.poolId) : null;
-      const card = document.createElement('article');
-      card.className = 'route-card';
-      card.tabIndex = 0;
-      const open = () => {
-        if (pool && currentOffer) {
-          showPool(pool, currentOffer);
-          byId('desk').scrollIntoView({ behavior: 'smooth', block: 'start' });
-        } else if (venue) {
-          window.open(venue, '_blank', 'noopener');
+    const grouped = new Map();
+    for (const route of data.routes) {
+      if (!grouped.has(route.label)) grouped.set(route.label, []);
+      grouped.get(route.label).push(route);
+    }
+    const groupKeys = [...VERDICT_ORDER.filter((key) => grouped.has(key)), ...[...grouped.keys()].filter((key) => !VERDICT_ORDER.includes(key))];
+    byId('routes-rows').replaceChildren(...groupKeys.map((label) => {
+      const section = document.createElement('section');
+      section.className = 'route-group';
+      section.dataset.label = label;
+      const head = document.createElement('header');
+      head.className = 'route-group-head';
+      const heading = document.createElement('h3');
+      heading.textContent = VERDICT_LABELS[label] || label;
+      const count = document.createElement('span');
+      count.className = 'route-group-count';
+      const n = grouped.get(label).length;
+      count.textContent = `${n} route${n === 1 ? '' : 's'}`;
+      const line = document.createElement('span');
+      line.className = 'route-group-line';
+      head.append(heading, count, line);
+      const grid = document.createElement('div');
+      grid.className = 'route-cards';
+      grid.replaceChildren(...grouped.get(label).map((route) => {
+        const venue = venueForRoute(route);
+        const pool = route.poolId ? currentPools.find((entry) => entry.poolId === route.poolId) : null;
+        const card = document.createElement('article');
+        card.className = 'route-card';
+        card.tabIndex = 0;
+        const open = () => {
+          if (pool && currentOffer) {
+            showPool(pool, currentOffer);
+            byId('desk').scrollIntoView({ behavior: 'smooth', block: 'start' });
+          } else if (venue) {
+            window.open(venue, '_blank', 'noopener');
+          }
+        };
+        card.addEventListener('click', open);
+        card.addEventListener('keydown', (event) => { if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); open(); } });
+        const top = document.createElement('div');
+        top.className = 'route-card-top';
+        const name = document.createElement('strong');
+        name.textContent = route.asset;
+        const apr = document.createElement('span');
+        apr.className = 'route-apr';
+        apr.textContent = route.apr30 != null ? `${route.apr30.toFixed(2)}%` : '—';
+        apr.title = '30-day net APR';
+        top.append(name, apr);
+        const badge = document.createElement('span');
+        badge.className = 'verdict-badge';
+        badge.dataset.label = route.label;
+        badge.textContent = route.label;
+        const reason = document.createElement('p');
+        reason.className = 'route-reason';
+        reason.textContent = route.reason || '—';
+        reason.title = route.reason || '';
+        const foot = document.createElement('div');
+        foot.className = 'route-card-foot';
+        const kind = document.createElement('span');
+        kind.textContent = kindForRoute(route);
+        foot.append(kind);
+        if (venue) {
+          const link = document.createElement('a');
+          link.href = venue;
+          link.target = '_blank';
+          link.rel = 'noopener';
+          link.textContent = 'Open venue ↗';
+          link.addEventListener('click', (event) => event.stopPropagation());
+          foot.append(link);
         }
-      };
-      card.addEventListener('click', open);
-      card.addEventListener('keydown', (event) => { if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); open(); } });
-
-      const top = document.createElement('div');
-      top.className = 'route-card-top';
-      const name = document.createElement('strong');
-      name.textContent = route.asset;
-      const apr = document.createElement('span');
-      apr.className = 'route-apr';
-      apr.textContent = route.apr30 != null ? `${route.apr30.toFixed(2)}%` : '—';
-      apr.title = '30-day net APR';
-      top.append(name, apr);
-
-      const badge = document.createElement('span');
-      badge.className = 'verdict-badge';
-      badge.dataset.label = route.label;
-      badge.textContent = route.label;
-
-      const reason = document.createElement('p');
-      reason.className = 'route-reason';
-      reason.textContent = route.reason || '—';
-      reason.title = route.reason || '';
-
-      const foot = document.createElement('div');
-      foot.className = 'route-card-foot';
-      const kind = document.createElement('span');
-      kind.textContent = kindForRoute(route);
-      foot.append(kind);
-      if (venue) {
-        const link = document.createElement('a');
-        link.href = venue;
-        link.target = '_blank';
-        link.rel = 'noopener';
-        link.textContent = 'Open venue ↗';
-        link.addEventListener('click', (event) => event.stopPropagation());
-        foot.append(link);
-      }
-      card.append(top, badge, reason, foot);
-      return card;
+        card.append(top, badge, reason, foot);
+        return card;
+      }));
+      section.append(head, grid);
+      return section;
     }));
   } catch {
     text('routes-count', 'unavailable');
