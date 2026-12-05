@@ -16,6 +16,7 @@ let currentOffer = null;
 let topPoolGlobal = null;
 let poolFilter = 'all';
 let poolQuery = '';
+let ledgerTopicId = null;
 
 let storedTheme = null;
 try { storedTheme = localStorage.getItem('hubx-theme'); } catch { storedTheme = null; }
@@ -317,7 +318,6 @@ const LANES = {
   oracle: { title: 'Oracle lane', url: '/v1/oracle', period: 900, qualifies: ['OK', 'TIGHT', 'NONE'] },
 };
 const laneState = { screen: 'routes', risk: 'balanced', cache: {}, selected: {}, fetchedAt: {}, query: '' };
-let ledgerTopicId = null;
 
 function shortAsset(asset) {
   const value = String(asset ?? '—');
