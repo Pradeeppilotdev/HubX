@@ -101,3 +101,76 @@ verdict rules and data limitations.
 - [SaucerSwap contract deployments](https://docs.saucerswap.finance/developers/contracts)
 - [SaucerSwap volume methodology](https://orderbook.saucerswap.finance/blog/permissionless-v2-pool-creation#how-we-measure-trading-volume)
 - [Hedera Mirror Node REST API](https://docs.hedera.com/reference/rest-api)
+
+## Run the testnet desk
+
+The desk serves `GET /verdict?asset=<poolId>` and
+`GET /v1/market?tokenId=<id>` for **0.01 Hedera testnet USDC** each.
+Pool verdicts come from the mainnet SaucerSwap scorer. Payments use the
+x402.org testnet facilitator, and each settled call writes one `call` event to HCS.
+
+Generate the pool verdicts from the completed backfill before starting the desk.
+
+```sh
+node routes/run.js --input market-backfill-v2.json
+```
+
+The scorer writes `routes/out/routes.json` and a readable report. The desk
+loads the saved verdict for the requested pool before offering payment.
+Set `HUBX_VERDICTS_PATH` if the verdict file is stored elsewhere.
+
+1. Create an operator account through the Hedera testnet portal and fund it
+   with faucet test HBAR. Save the operator ID and DER key in the local,
+   ignored `.env` file.
+2. Run `npm run desk:provision`. This associates the operator with test USDC,
+   creates the `hubx-ledger` topic, and creates and associates a separate buyer.
+   The command stores the buyer credentials and topic ID in `.env` and prints
+   the public account and topic IDs. A subsequent run uses the saved IDs.
+3. Request testnet USDC from Circle for the operator and buyer using those
+   public account IDs.
+
+```dotenv
+HEDERA_OPERATOR_ID=0.0.YOUR_TESTNET_ACCOUNT
+HEDERA_OPERATOR_KEY=YOUR_TESTNET_DER_PRIVATE_KEY
+```
+
+The desk listens on `127.0.0.1:3000` by default.
+
+```sh
+npm ci --ignore-scripts
+npm run desk:provision
+npm run desk
+```
+
+Once the buyer holds test USDC, use a separate terminal for the demo.
+
+```sh
+curl -i 'http://127.0.0.1:3000/verdict?asset=0.0.3951117'
+npm run desk:buy -- --verdict 0.0.3951117
+```
+
+The unpaid request returns HTTP 402. The buyer checks the recipient, asset,
+network, and amount before authorizing one payment. It prints the verdict,
+payment and HCS submission HashScan links, the topic sequence, and a Mirror
+Node link to the exact message. If HCS submission is unconfirmed, the desk
+logs the payment information for follow-up.
+
+The shared `logLedger(event)` helper supports `call`, `fee_in`, `cost_out`,
+and `trade` events in the shape `{type, ts, details}`. The demo publishes
+payment and asset identifiers in `details`.
+
+### Verified testnet run
+
+On December 5, 2026, the buyer paid 0.01 Hedera testnet USDC for pool
+`0.0.3951117`. HubX returned `TOP_PICK` for SAUCE/HBAR V2 and recorded the
+payment ID and verdict in HCS topic `0.0.11740064`, message 1.
+
+- [Payment transaction](https://hashscan.io/testnet/transaction/0.0.9185802-1796447868-940891246)
+- [HCS submission](https://hashscan.io/testnet/transaction/0.0.11727475-1796447878-666354604)
+- [Ledger message](https://testnet.mirrornode.hedera.com/api/v1/topics/0.0.11740064/messages/1)
+
+- [x402 network and asset support](https://docs.x402.org/core-concepts/network-and-token-support)
+- [Hedera consensus message submissions](https://docs.hedera.com/native/consensus/submit-message)
+- [Hedera testnet portal](https://portal.hedera.com/)
+- [Hedera test HBAR faucet](https://portal.hedera.com/faucet)
+- [Circle test USDC faucet](https://faucet.circle.com/)

@@ -9,6 +9,21 @@
   "scripts": {
     "market:snapshot": "node src/market/cli.js",
     "market:backfill": "node src/market/backfill-cli.js",
+    "desk": "node --env-file-if-exists=.env src/desk/server.js",
+    "desk:buy": "node --env-file-if-exists=.env src/desk/buy-cli.js",
+    "desk:provision": "node src/desk/provision.js",
     "test": "node --test"
+  },
+  "dependencies": {
+    "@hiero-ledger/sdk": "2.90.1",
+    "@x402/core": "2.33.0",
+    "@x402/express": "2.33.0",
+    "@x402/hedera": "2.33.0",
+    "express": "^5.1.0"
+  },
+  "overrides": {
+    "ethers@6.16.0": {
+      "ws": "8.23.1"
+    }
   }
 }
