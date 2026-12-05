@@ -891,3 +891,20 @@ html { scroll-behavior: smooth; }
   .sidebar-bottom { margin-top: 0; display: contents; }
   .rail-quick { display: none; }
 }
+
+/* ---- HX mark: merge + swoop-in on load (no pop/wiggle anymore) ---- */
+.wordmark:hover .brand-mark { animation: none; transform: none; filter: brightness(1.15); }
+.wordmark:active .brand-mark { animation: none; }
+.wordmark:hover .brand-mark svg { transform: none; }
+.hx-h { animation: hubx-merge-l .5s cubic-bezier(.22, 1, .36, 1) both; }
+.hx-x { animation: hubx-merge-r .5s .1s cubic-bezier(.22, 1, .36, 1) both; }
+@keyframes hubx-merge-l { from { transform: translateX(-4px); opacity: 0; } to { transform: none; opacity: 1; } }
+@keyframes hubx-merge-r { from { transform: translateX(5px); opacity: 0; } to { transform: none; opacity: 1; } }
+.brand-mark svg path { stroke-dasharray: 100; stroke-dashoffset: 100; animation: hubx-draw .55s ease-out forwards; }
+.hx-x path { animation-delay: .18s; }
+@keyframes hubx-draw { to { stroke-dashoffset: 0; } }
+.wordmark:hover .hx-x path { animation: hubx-draw .45s ease-out both; }
+@media (prefers-reduced-motion: reduce) {
+  .brand-mark svg path { stroke-dashoffset: 0; animation: none; }
+  .hx-h, .hx-x { animation: none; }
+}
