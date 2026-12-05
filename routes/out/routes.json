@@ -14,21 +14,21 @@
       "liquidityUsd": 184030.643323,
       "currentLiquidity": {
         "status": "LIVE_BALANCES_SNAPSHOT_PRICES",
-        "liquidityUsd": 187973.406636,
+        "liquidityUsd": 187458.696076,
         "assets": [
           {
             "symbol": "SAUCE",
             "tokenId": "0.0.731861",
-            "rawBalance": "16301590349039",
+            "rawBalance": "16415085596248",
             "priceUsd": 0.007084892840716276,
-            "valueUsd": 115495.020756
+            "valueUsd": 116299.122421
           },
           {
             "symbol": "HBAR",
             "tokenId": "0.0.1456986",
-            "rawBalance": "164106043394675",
+            "rawBalance": "161119979982448",
             "priceUsd": 0.04416558,
-            "valueUsd": 72478.38588
+            "valueUsd": 71159.573655
           }
         ],
         "source": "https://mainnet.mirrornode.hedera.com/api/v1/tokens/{tokenId}/balances?account.id=0.0.3951117",
@@ -86,7 +86,7 @@
           "createdTimestamp": "1646042486.963194000",
           "holders": {
             "status": "LIVE",
-            "top10SharePct": 49.0998,
+            "top10SharePct": 49.0689,
             "top10": [
               {
                 "account": "0.0.10358811",
@@ -98,7 +98,7 @@
               },
               {
                 "account": "0.0.858938",
-                "rawBalance": "25883809651212"
+                "rawBalance": "25875340181212"
               },
               {
                 "account": "0.0.1056814",
@@ -114,7 +114,7 @@
               },
               {
                 "account": "0.0.10358775",
-                "rawBalance": "10876720904030"
+                "rawBalance": "10740936234930"
               },
               {
                 "account": "0.0.10478184",
@@ -129,36 +129,36 @@
                 "rawBalance": "8320313725797"
               }
             ],
-            "eligibleSupplyRaw": "365463123688305",
+            "eligibleSupplyRaw": "365398820336178",
             "excluded": [
               {
                 "account": "0.0.3951117",
-                "rawBalance": "16301590349039",
+                "rawBalance": "16415085596248",
                 "reason": "Known pool, treasury or staking account"
               },
               {
                 "account": "0.0.3964790",
-                "rawBalance": "4606732055001",
+                "rawBalance": "4540833450267",
                 "reason": "Known pool, treasury or staking account"
               },
               {
                 "account": "0.0.1461945",
-                "rawBalance": "32922096043348",
+                "rawBalance": "32937522465133",
                 "reason": "Known pool, treasury or staking account"
               },
               {
                 "account": "0.0.1460199",
-                "rawBalance": "490567410128728",
+                "rawBalance": "490584395080613",
                 "reason": "Known pool, treasury or staking account"
               },
               {
                 "account": "0.0.1077627",
-                "rawBalance": "5790446011713",
+                "rawBalance": "5792424175907",
                 "reason": "Known pool, treasury or staking account"
               },
               {
                 "account": "0.0.10957335",
-                "rawBalance": "1607705253295",
+                "rawBalance": "1604615652339",
                 "reason": "Mirror Node smart contract"
               },
               {
@@ -183,32 +183,32 @@
               },
               {
                 "account": "0.0.3964860",
-                "rawBalance": "2939846437251",
+                "rawBalance": "2926074760022",
                 "reason": "Mirror Node smart contract"
               },
               {
                 "account": "0.0.1465865",
-                "rawBalance": "3371460803608",
+                "rawBalance": "3370891551924",
                 "reason": "Mirror Node smart contract"
               },
               {
                 "account": "0.0.1088553",
-                "rawBalance": "1315076185115",
+                "rawBalance": "1309582424819",
                 "reason": "Mirror Node smart contract"
               },
               {
                 "account": "0.0.1085450",
-                "rawBalance": "1934600368432",
+                "rawBalance": "1938138937348",
                 "reason": "Mirror Node smart contract"
               },
               {
                 "account": "0.0.1062795",
-                "rawBalance": "1038371438246",
+                "rawBalance": "1042250311896",
                 "reason": "Mirror Node smart contract"
               }
             ],
             "scannedAboveThreshold": 58,
-            "thresholdRaw": "934451998917",
+            "thresholdRaw": "934454174898",
             "limitation": "Smart contracts below the scan threshold are not subtracted from the denominator",
             "source": "https://mainnet.mirrornode.hedera.com/api/v1/tokens/0.0.731861/balances"
           },
@@ -399,7 +399,7 @@
       }
     },
     "action": null,
-    "ts": "2026-12-05T04:44:58.043Z"
+    "ts": "2026-12-05T08:25:36.104Z"
   },
   {
     "id": "lp-0.0.5328590",
@@ -416,21 +416,21 @@
       "liquidityUsd": 192145.155534,
       "currentLiquidity": {
         "status": "LIVE_BALANCES_SNAPSHOT_PRICES",
-        "liquidityUsd": 193285.49939,
+        "liquidityUsd": 192874.59367,
         "assets": [
           {
             "symbol": "HBAR",
             "tokenId": "0.0.1456986",
-            "rawBalance": "240638396365827",
+            "rawBalance": "251687460265502",
             "priceUsd": 0.04759202,
-            "valueUsd": 114524.673726
+            "valueUsd": 119783.146427
           },
           {
             "symbol": "DOVU",
             "tokenId": "0.0.3716059",
-            "rawBalance": "16938225517356128",
+            "rawBalance": "15718974583462335",
             "priceUsd": 0.00046498864703092705,
-            "valueUsd": 78760.825664
+            "valueUsd": 73091.447243
           }
         ],
         "source": "https://mainnet.mirrornode.hedera.com/api/v1/tokens/{tokenId}/balances?account.id=0.0.5328590",
@@ -539,7 +539,7 @@
           "createdTimestamp": "1693923698.269912003",
           "holders": {
             "status": "LIVE",
-            "top10SharePct": 12.7192,
+            "top10SharePct": 12.7611,
             "top10": [
               {
                 "account": "0.0.412535",
@@ -547,11 +547,11 @@
               },
               {
                 "account": "0.0.7540386",
-                "rawBalance": "17010070728907104"
+                "rawBalance": "17595836141351814"
               },
               {
                 "account": "0.0.10358775",
-                "rawBalance": "15970622416564934"
+                "rawBalance": "15960084417896048"
               },
               {
                 "account": "0.0.4856053",
@@ -582,11 +582,11 @@
                 "rawBalance": "7816327617158010"
               }
             ],
-            "eligibleSupplyRaw": "975121665499472004",
+            "eligibleSupplyRaw": "976430649281648299",
             "excluded": [
               {
                 "account": "0.0.5328590",
-                "rawBalance": "16938225517356128",
+                "rawBalance": "15718974583462335",
                 "reason": "Known pool, treasury or staking account"
               },
               {
@@ -601,7 +601,7 @@
               },
               {
                 "account": "0.0.3817615",
-                "rawBalance": "6892986425313776",
+                "rawBalance": "6803253577031274",
                 "reason": "Mirror Node smart contract"
               }
             ],
@@ -743,7 +743,7 @@
       }
     },
     "action": null,
-    "ts": "2026-12-05T04:44:58.043Z"
+    "ts": "2026-12-05T08:25:36.104Z"
   },
   {
     "id": "stader-hbarx",
@@ -804,11 +804,11 @@
         "issuerControlledStablecoin": false,
         "issuer": null,
         "issuerSource": null,
-        "ageDays": 1701,
+        "ageDays": 1702,
         "createdTimestamp": "1649403861.821664965",
         "holders": {
           "status": "LIVE",
-          "top10SharePct": 40.6522,
+          "top10SharePct": 40.6523,
           "top10": [
             {
               "account": "0.0.849381",
@@ -851,11 +851,11 @@
               "rawBalance": "270561809482915"
             }
           ],
-          "eligibleSupplyRaw": "23401642416557585",
+          "eligibleSupplyRaw": "23401585364836691",
           "excluded": [
             {
               "account": "0.0.3961531",
-              "rawBalance": "633128469206155",
+              "rawBalance": "633185520927049",
               "reason": "Known pool, treasury or staking account"
             },
             {
@@ -887,43 +887,43 @@
         "hbarPerHbarx": 1.4488989,
         "raw": "144889890",
         "scale": "100000000",
-        "currentBlock": 103144158,
-        "currentTimestamp": "2026-12-05T04:45:01.254Z",
+        "currentBlock": 103150203,
+        "currentTimestamp": "2026-12-05T08:25:33.503Z",
         "realized": {
-          "d7": {
-            "status": "LIVE",
-            "block": 102867185,
-            "timestamp": "2026-11-28T04:45:00.659Z",
-            "hbarPerHbarx": 1.44725002,
-            "elapsedDays": 7.000007,
-            "yieldPct": 0.113932,
-            "aprPct": 5.940731,
-            "feeTreatment": "Exchange-rate appreciation is already net of Stader reward fee"
-          },
           "d60": {
             "status": "LIVE",
-            "block": 100782297,
-            "timestamp": "2026-10-06T04:44:59.039Z",
+            "block": 100788397,
+            "timestamp": "2026-10-06T08:25:31.100Z",
             "hbarPerHbarx": 1.43494355,
-            "elapsedDays": 60.000026,
+            "elapsedDays": 60.000028,
             "yieldPct": 0.972537,
             "aprPct": 5.916261,
             "feeTreatment": "Exchange-rate appreciation is already net of Stader reward fee"
           },
+          "d7": {
+            "status": "LIVE",
+            "block": 102873246,
+            "timestamp": "2026-11-28T08:25:32.812Z",
+            "hbarPerHbarx": 1.44725002,
+            "elapsedDays": 7.000008,
+            "yieldPct": 0.113932,
+            "aprPct": 5.94073,
+            "feeTreatment": "Exchange-rate appreciation is already net of Stader reward fee"
+          },
           "d30": {
             "status": "LIVE",
-            "block": 101962615,
-            "timestamp": "2026-11-05T04:44:59.804Z",
+            "block": 101968592,
+            "timestamp": "2026-11-05T08:25:32.764Z",
             "hbarPerHbarx": 1.44186425,
-            "elapsedDays": 30.000017,
+            "elapsedDays": 30.000009,
             "yieldPct": 0.487886,
-            "aprPct": 5.93594,
+            "aprPct": 5.935941,
             "feeTreatment": "Exchange-rate appreciation is already net of Stader reward fee"
           }
         },
         "source": "https://mainnet.mirrornode.hedera.com/api/v1/contracts/call"
       },
-      "aprPct": 5.93594,
+      "aprPct": 5.935941,
       "fallbackAprPct": 6.54,
       "protocolRewardFeePct": 10,
       "exitWaitHours": 24,
@@ -940,33 +940,33 @@
       "windows": {
         "d7": {
           "status": "LIVE",
-          "block": 102867185,
-          "timestamp": "2026-11-28T04:45:00.659Z",
+          "block": 102873246,
+          "timestamp": "2026-11-28T08:25:32.812Z",
           "hbarPerHbarx": 1.44725002,
-          "elapsedDays": 7.000007,
+          "elapsedDays": 7.000008,
           "yieldPct": 0.113932,
-          "aprPct": 5.940731,
+          "aprPct": 5.94073,
           "feeTreatment": "Exchange-rate appreciation is already net of Stader reward fee"
         },
         "d30": {
           "status": "LIVE",
-          "block": 101962615,
-          "timestamp": "2026-11-05T04:44:59.804Z",
+          "block": 101968592,
+          "timestamp": "2026-11-05T08:25:32.764Z",
           "hbarPerHbarx": 1.44186425,
-          "elapsedDays": 30.000017,
+          "elapsedDays": 30.000009,
           "yieldPct": 0.487886,
-          "aprPct": 5.93594,
+          "aprPct": 5.935941,
           "feeTreatment": "Exchange-rate appreciation is already net of Stader reward fee",
           "days": 30,
           "netVsHoldPct": 0.487886,
-          "netVsHoldAprPct": 5.93594
+          "netVsHoldAprPct": 5.935941
         },
         "d60": {
           "status": "LIVE",
-          "block": 100782297,
-          "timestamp": "2026-10-06T04:44:59.039Z",
+          "block": 100788397,
+          "timestamp": "2026-10-06T08:25:31.100Z",
           "hbarPerHbarx": 1.43494355,
-          "elapsedDays": 60.000026,
+          "elapsedDays": 60.000028,
           "yieldPct": 0.972537,
           "aprPct": 5.916261,
           "feeTreatment": "Exchange-rate appreciation is already net of Stader reward fee",
@@ -982,7 +982,7 @@
       }
     },
     "action": null,
-    "ts": "2026-12-05T04:44:58.043Z"
+    "ts": "2026-12-05T08:25:36.104Z"
   },
   {
     "id": "lp-0.0.9774462",
@@ -999,21 +999,21 @@
       "liquidityUsd": 88298.22215,
       "currentLiquidity": {
         "status": "LIVE_BALANCES_SNAPSHOT_PRICES",
-        "liquidityUsd": 89916.908592,
+        "liquidityUsd": 89921.035033,
         "assets": [
           {
             "symbol": "HBAR",
             "tokenId": "0.0.1456986",
-            "rawBalance": "91541440407871",
+            "rawBalance": "91329634233215",
             "priceUsd": 0.04759202,
-            "valueUsd": 43566.420627
+            "valueUsd": 43465.61779
           },
           {
             "symbol": "gib",
             "tokenId": "0.0.7893707",
-            "rawBalance": "4093151992609103",
+            "rawBalance": "4102418162210223",
             "priceUsd": 0.0011323910777987507,
-            "valueUsd": 46350.487965
+            "valueUsd": 46455.417243
           }
         ],
         "source": "https://mainnet.mirrornode.hedera.com/api/v1/tokens/{tokenId}/balances?account.id=0.0.9774462",
@@ -1124,7 +1124,7 @@
           "createdTimestamp": "1734388191.216119168",
           "holders": {
             "status": "LIVE",
-            "top10SharePct": 25.235,
+            "top10SharePct": 25.2164,
             "top10": [
               {
                 "account": "0.0.10623745",
@@ -1147,12 +1147,12 @@
                 "rawBalance": "2438433504405161"
               },
               {
-                "account": "0.0.10358775",
-                "rawBalance": "2043867852804058"
-              },
-              {
                 "account": "0.0.10623747",
                 "rawBalance": "2040132602928363"
+              },
+              {
+                "account": "0.0.10358775",
+                "rawBalance": "2025641958404058"
               },
               {
                 "account": "0.0.10623746",
@@ -1167,11 +1167,11 @@
                 "rawBalance": "1500000000000000"
               }
             ],
-            "eligibleSupplyRaw": "90593410232824476",
+            "eligibleSupplyRaw": "90587889641332064",
             "excluded": [
               {
                 "account": "0.0.9774462",
-                "rawBalance": "4093151992609103",
+                "rawBalance": "4102418162210223",
                 "reason": "Known pool, treasury or staking account"
               },
               {
@@ -1186,7 +1186,7 @@
               },
               {
                 "account": "0.0.7902927",
-                "rawBalance": "3180423935185844",
+                "rawBalance": "3176678357077136",
                 "reason": "Mirror Node smart contract"
               }
             ],
@@ -1328,7 +1328,7 @@
       }
     },
     "action": null,
-    "ts": "2026-12-05T04:44:58.043Z"
+    "ts": "2026-12-05T08:25:36.104Z"
   },
   {
     "id": "lp-0.0.3964804",
@@ -1345,21 +1345,21 @@
       "liquidityUsd": 2651124.420361,
       "currentLiquidity": {
         "status": "LIVE_BALANCES_SNAPSHOT_PRICES",
-        "liquidityUsd": 2689779.97359,
+        "liquidityUsd": 2690838.490648,
         "assets": [
           {
             "symbol": "USDC",
             "tokenId": "0.0.456858",
-            "rawBalance": "887144826034",
+            "rawBalance": "923335148656",
             "priceUsd": 1.0041352268969836,
-            "valueUsd": 890813.37118
+            "valueUsd": 927153.348998
           },
           {
             "symbol": "HBAR",
             "tokenId": "0.0.1456986",
-            "rawBalance": "4073232146865280",
+            "rawBalance": "3993347628740536",
             "priceUsd": 0.04416558,
-            "valueUsd": 1798966.60241
+            "valueUsd": 1763685.14165
           }
         ],
         "source": "https://mainnet.mirrornode.hedera.com/api/v1/tokens/{tokenId}/balances?account.id=0.0.3964804",
@@ -1630,7 +1630,7 @@
       }
     },
     "action": null,
-    "ts": "2026-12-05T04:44:58.043Z"
+    "ts": "2026-12-05T08:25:36.104Z"
   },
   {
     "id": "lp-0.0.1461945",
@@ -1647,21 +1647,21 @@
       "liquidityUsd": 491117.492767,
       "currentLiquidity": {
         "status": "LIVE_BALANCES_SNAPSHOT_PRICES",
-        "liquidityUsd": 491345.965356,
+        "liquidityUsd": 491486.288921,
         "assets": [
           {
             "symbol": "SAUCE",
             "tokenId": "0.0.731861",
-            "rawBalance": "32922096043348",
+            "rawBalance": "32937522465133",
             "priceUsd": 0.007344908938832279,
-            "valueUsd": 241809.797514
+            "valueUsd": 241923.103177
           },
           {
             "symbol": "HBAR",
             "tokenId": "0.0.1456986",
-            "rawBalance": "524323548027800",
+            "rawBalance": "524380317843148",
             "priceUsd": 0.04759202,
-            "valueUsd": 249536.167842
+            "valueUsd": 249563.185744
           }
         ],
         "source": "https://mainnet.mirrornode.hedera.com/api/v1/tokens/{tokenId}/balances?account.id=0.0.1461945",
@@ -1719,7 +1719,7 @@
           "createdTimestamp": "1646042486.963194000",
           "holders": {
             "status": "LIVE",
-            "top10SharePct": 49.0998,
+            "top10SharePct": 49.0689,
             "top10": [
               {
                 "account": "0.0.10358811",
@@ -1731,7 +1731,7 @@
               },
               {
                 "account": "0.0.858938",
-                "rawBalance": "25883809651212"
+                "rawBalance": "25875340181212"
               },
               {
                 "account": "0.0.1056814",
@@ -1747,7 +1747,7 @@
               },
               {
                 "account": "0.0.10358775",
-                "rawBalance": "10876720904030"
+                "rawBalance": "10740936234930"
               },
               {
                 "account": "0.0.10478184",
@@ -1762,36 +1762,36 @@
                 "rawBalance": "8320313725797"
               }
             ],
-            "eligibleSupplyRaw": "365463123688305",
+            "eligibleSupplyRaw": "365398820336178",
             "excluded": [
               {
                 "account": "0.0.3951117",
-                "rawBalance": "16301590349039",
+                "rawBalance": "16415085596248",
                 "reason": "Known pool, treasury or staking account"
               },
               {
                 "account": "0.0.3964790",
-                "rawBalance": "4606732055001",
+                "rawBalance": "4540833450267",
                 "reason": "Known pool, treasury or staking account"
               },
               {
                 "account": "0.0.1461945",
-                "rawBalance": "32922096043348",
+                "rawBalance": "32937522465133",
                 "reason": "Known pool, treasury or staking account"
               },
               {
                 "account": "0.0.1460199",
-                "rawBalance": "490567410128728",
+                "rawBalance": "490584395080613",
                 "reason": "Known pool, treasury or staking account"
               },
               {
                 "account": "0.0.1077627",
-                "rawBalance": "5790446011713",
+                "rawBalance": "5792424175907",
                 "reason": "Known pool, treasury or staking account"
               },
               {
                 "account": "0.0.10957335",
-                "rawBalance": "1607705253295",
+                "rawBalance": "1604615652339",
                 "reason": "Mirror Node smart contract"
               },
               {
@@ -1816,32 +1816,32 @@
               },
               {
                 "account": "0.0.3964860",
-                "rawBalance": "2939846437251",
+                "rawBalance": "2926074760022",
                 "reason": "Mirror Node smart contract"
               },
               {
                 "account": "0.0.1465865",
-                "rawBalance": "3371460803608",
+                "rawBalance": "3370891551924",
                 "reason": "Mirror Node smart contract"
               },
               {
                 "account": "0.0.1088553",
-                "rawBalance": "1315076185115",
+                "rawBalance": "1309582424819",
                 "reason": "Mirror Node smart contract"
               },
               {
                 "account": "0.0.1085450",
-                "rawBalance": "1934600368432",
+                "rawBalance": "1938138937348",
                 "reason": "Mirror Node smart contract"
               },
               {
                 "account": "0.0.1062795",
-                "rawBalance": "1038371438246",
+                "rawBalance": "1042250311896",
                 "reason": "Mirror Node smart contract"
               }
             ],
             "scannedAboveThreshold": 58,
-            "thresholdRaw": "934451998917",
+            "thresholdRaw": "934454174898",
             "limitation": "Smart contracts below the scan threshold are not subtracted from the denominator",
             "source": "https://mainnet.mirrornode.hedera.com/api/v1/tokens/0.0.731861/balances"
           },
@@ -1989,7 +1989,7 @@
       }
     },
     "action": null,
-    "ts": "2026-12-05T04:44:58.043Z"
+    "ts": "2026-12-05T08:25:36.104Z"
   },
   {
     "id": "lp-0.0.3961531",
@@ -2006,21 +2006,21 @@
       "liquidityUsd": 4405340.397557,
       "currentLiquidity": {
         "status": "LIVE_BALANCES_SNAPSHOT_PRICES",
-        "liquidityUsd": 4404881.623681,
+        "liquidityUsd": 4404881.264963,
         "assets": [
           {
             "symbol": "HBARX",
             "tokenId": "0.0.834116",
-            "rawBalance": "633128469206155",
+            "rawBalance": "633185520927049",
             "priceUsd": 0.06873878970569514,
-            "valueUsd": 435204.847015
+            "valueUsd": 435244.063677
           },
           {
             "symbol": "HBAR",
             "tokenId": "0.0.1456986",
-            "rawBalance": "8341055447249498",
+            "rawBalance": "8340972291754094",
             "priceUsd": 0.04759202,
-            "valueUsd": 3969676.776666
+            "valueUsd": 3969637.201286
           }
         ],
         "source": "https://mainnet.mirrornode.hedera.com/api/v1/tokens/{tokenId}/balances?account.id=0.0.3961531",
@@ -2077,11 +2077,11 @@
           "issuerControlledStablecoin": false,
           "issuer": null,
           "issuerSource": null,
-          "ageDays": 1701,
+          "ageDays": 1702,
           "createdTimestamp": "1649403861.821664965",
           "holders": {
             "status": "LIVE",
-            "top10SharePct": 40.6522,
+            "top10SharePct": 40.6523,
             "top10": [
               {
                 "account": "0.0.849381",
@@ -2124,11 +2124,11 @@
                 "rawBalance": "270561809482915"
               }
             ],
-            "eligibleSupplyRaw": "23401642416557585",
+            "eligibleSupplyRaw": "23401585364836691",
             "excluded": [
               {
                 "account": "0.0.3961531",
-                "rawBalance": "633128469206155",
+                "rawBalance": "633185520927049",
                 "reason": "Known pool, treasury or staking account"
               },
               {
@@ -2339,7 +2339,7 @@
       }
     },
     "action": null,
-    "ts": "2026-12-05T04:44:58.043Z"
+    "ts": "2026-12-05T08:25:36.104Z"
   },
   {
     "id": "bonzo-vaults",
@@ -2369,7 +2369,7 @@
       }
     },
     "action": null,
-    "ts": "2026-12-05T04:44:58.043Z"
+    "ts": "2026-12-05T08:25:36.104Z"
   },
   {
     "id": "ichi-vaults",
@@ -2399,7 +2399,7 @@
       }
     },
     "action": null,
-    "ts": "2026-12-05T04:44:58.043Z"
+    "ts": "2026-12-05T08:25:36.104Z"
   },
   {
     "id": "native-hbar-staking",
@@ -2442,7 +2442,7 @@
       }
     },
     "action": null,
-    "ts": "2026-12-05T04:44:58.043Z"
+    "ts": "2026-12-05T08:25:36.104Z"
   },
   {
     "id": "usdc-usdt0-v2",
@@ -2470,10 +2470,10 @@
       "breakEven": {
         "days": "PENDING_DATA"
       },
-      "reward": "UNVERIFIED"
+      "reward": "Allocation may exist but pool TVL and history are missing"
     },
     "action": null,
-    "ts": "2026-12-05T04:44:58.043Z"
+    "ts": "2026-12-05T08:25:36.104Z"
   },
   {
     "id": "xsauce",
@@ -2535,7 +2535,7 @@
         "createdTimestamp": "1646042486.963194000",
         "holders": {
           "status": "LIVE",
-          "top10SharePct": 49.0998,
+          "top10SharePct": 49.0689,
           "top10": [
             {
               "account": "0.0.10358811",
@@ -2547,7 +2547,7 @@
             },
             {
               "account": "0.0.858938",
-              "rawBalance": "25883809651212"
+              "rawBalance": "25875340181212"
             },
             {
               "account": "0.0.1056814",
@@ -2563,7 +2563,7 @@
             },
             {
               "account": "0.0.10358775",
-              "rawBalance": "10876720904030"
+              "rawBalance": "10740936234930"
             },
             {
               "account": "0.0.10478184",
@@ -2578,36 +2578,36 @@
               "rawBalance": "8320313725797"
             }
           ],
-          "eligibleSupplyRaw": "365463123688305",
+          "eligibleSupplyRaw": "365398820336178",
           "excluded": [
             {
               "account": "0.0.3951117",
-              "rawBalance": "16301590349039",
+              "rawBalance": "16415085596248",
               "reason": "Known pool, treasury or staking account"
             },
             {
               "account": "0.0.3964790",
-              "rawBalance": "4606732055001",
+              "rawBalance": "4540833450267",
               "reason": "Known pool, treasury or staking account"
             },
             {
               "account": "0.0.1461945",
-              "rawBalance": "32922096043348",
+              "rawBalance": "32937522465133",
               "reason": "Known pool, treasury or staking account"
             },
             {
               "account": "0.0.1460199",
-              "rawBalance": "490567410128728",
+              "rawBalance": "490584395080613",
               "reason": "Known pool, treasury or staking account"
             },
             {
               "account": "0.0.1077627",
-              "rawBalance": "5790446011713",
+              "rawBalance": "5792424175907",
               "reason": "Known pool, treasury or staking account"
             },
             {
               "account": "0.0.10957335",
-              "rawBalance": "1607705253295",
+              "rawBalance": "1604615652339",
               "reason": "Mirror Node smart contract"
             },
             {
@@ -2632,32 +2632,32 @@
             },
             {
               "account": "0.0.3964860",
-              "rawBalance": "2939846437251",
+              "rawBalance": "2926074760022",
               "reason": "Mirror Node smart contract"
             },
             {
               "account": "0.0.1465865",
-              "rawBalance": "3371460803608",
+              "rawBalance": "3370891551924",
               "reason": "Mirror Node smart contract"
             },
             {
               "account": "0.0.1088553",
-              "rawBalance": "1315076185115",
+              "rawBalance": "1309582424819",
               "reason": "Mirror Node smart contract"
             },
             {
               "account": "0.0.1085450",
-              "rawBalance": "1934600368432",
+              "rawBalance": "1938138937348",
               "reason": "Mirror Node smart contract"
             },
             {
               "account": "0.0.1062795",
-              "rawBalance": "1038371438246",
+              "rawBalance": "1042250311896",
               "reason": "Mirror Node smart contract"
             }
           ],
           "scannedAboveThreshold": 58,
-          "thresholdRaw": "934451998917",
+          "thresholdRaw": "934454174898",
           "limitation": "Smart contracts below the scan threshold are not subtracted from the denominator",
           "source": "https://mainnet.mirrornode.hedera.com/api/v1/tokens/0.0.731861/balances"
         },
@@ -2682,7 +2682,7 @@
       }
     },
     "action": null,
-    "ts": "2026-12-05T04:44:58.043Z"
+    "ts": "2026-12-05T08:25:36.104Z"
   },
   {
     "id": "lp-0.0.8315114",
@@ -2690,7 +2690,7 @@
     "asset": "HBAR/BONZO",
     "chain": "hedera",
     "label": "AVOID",
-    "reason": "BONZO is untrusted: top ten non-excluded holders own 78.096%",
+    "reason": "BONZO is untrusted: top ten non-excluded holders own 78.0834%",
     "readings": {
       "status": "PARTIAL",
       "poolId": "0.0.8315114",
@@ -2699,21 +2699,21 @@
       "liquidityUsd": 110634.709738,
       "currentLiquidity": {
         "status": "LIVE_BALANCES_SNAPSHOT_PRICES",
-        "liquidityUsd": 113405.186818,
+        "liquidityUsd": 113404.492983,
         "assets": [
           {
             "symbol": "HBAR",
             "tokenId": "0.0.1456986",
-            "rawBalance": "38481169669458",
+            "rawBalance": "38521945059783",
             "priceUsd": 0.04759202,
-            "valueUsd": 18313.965965
+            "valueUsd": 18333.371797
           },
           {
             "symbol": "BONZO",
             "tokenId": "0.0.8279134",
-            "rawBalance": "4199223417982572",
+            "rawBalance": "4198335817729861",
             "priceUsd": 0.0022644953932667838,
-            "valueUsd": 95091.220853
+            "valueUsd": 95071.121186
           }
         ],
         "source": "https://mainnet.mirrornode.hedera.com/api/v1/tokens/{tokenId}/balances?account.id=0.0.8315114",
@@ -2778,7 +2778,7 @@
         "BONZO": {
           "status": "UNTRUSTED",
           "trusted": false,
-          "reason": "top ten non-excluded holders own 78.096%",
+          "reason": "top ten non-excluded holders own 78.0834%",
           "tokenId": "0.0.8279134",
           "tokenName": "BONZO",
           "tokenSymbol": "BONZO",
@@ -2822,7 +2822,7 @@
           "createdTimestamp": "1739559557.092431000",
           "holders": {
             "status": "LIVE",
-            "top10SharePct": 78.096,
+            "top10SharePct": 78.0834,
             "top10": [
               {
                 "account": "0.0.8302967",
@@ -2830,7 +2830,7 @@
               },
               {
                 "account": "0.0.10358775",
-                "rawBalance": "1471352492251818"
+                "rawBalance": "1464721186591818"
               },
               {
                 "account": "0.0.8326377",
@@ -2842,7 +2842,7 @@
               },
               {
                 "account": "0.0.8274461",
-                "rawBalance": "345375343943187"
+                "rawBalance": "345285366245959"
               },
               {
                 "account": "0.0.8192889",
@@ -2865,11 +2865,11 @@
                 "rawBalance": "134662132241346"
               }
             ],
-            "eligibleSupplyRaw": "12105215901863355",
+            "eligibleSupplyRaw": "12098562826841995",
             "excluded": [
               {
                 "account": "0.0.8315114",
-                "rawBalance": "4199223417982572",
+                "rawBalance": "4198335817729861",
                 "reason": "Known pool, treasury or staking account"
               },
               {
@@ -2904,17 +2904,17 @@
               },
               {
                 "account": "0.0.8489913",
-                "rawBalance": "4121265064235747",
+                "rawBalance": "4126537088875497",
                 "reason": "Known pool, treasury or staking account"
               },
               {
                 "account": "0.0.10940273",
-                "rawBalance": "245826475184407",
+                "rawBalance": "245559586706188",
                 "reason": "Mirror Node smart contract"
               },
               {
                 "account": "0.0.10428761",
-                "rawBalance": "239249955842536",
+                "rawBalance": "241785494955076",
                 "reason": "Mirror Node smart contract"
               },
               {
@@ -3071,7 +3071,7 @@
       }
     },
     "action": null,
-    "ts": "2026-12-05T04:44:58.043Z"
+    "ts": "2026-12-05T08:25:36.104Z"
   },
   {
     "id": "bonzo-lend",
@@ -3097,7 +3097,7 @@
       }
     },
     "action": null,
-    "ts": "2026-12-05T04:44:58.043Z"
+    "ts": "2026-12-05T08:25:36.104Z"
   },
   {
     "id": "hliquity",
@@ -3123,7 +3123,7 @@
       }
     },
     "action": null,
-    "ts": "2026-12-05T04:44:58.043Z"
+    "ts": "2026-12-05T08:25:36.104Z"
   },
   {
     "id": "looping",
@@ -3149,6 +3149,6 @@
       }
     },
     "action": null,
-    "ts": "2026-12-05T04:44:58.043Z"
+    "ts": "2026-12-05T08:25:36.104Z"
   }
 ]
