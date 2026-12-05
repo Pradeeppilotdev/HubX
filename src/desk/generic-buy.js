@@ -17,7 +17,9 @@ export async function buyX402Resource({
   idempotencyKey = randomUUID(), fetchImpl = fetch, timeoutMs = 60000,
 }) {
   const target = new URL(url);
-  const http = new x402HTTPClient(new x402Client().register(network, new ExactHederaScheme(signer)));
+  const client = new x402Client().register(network, new ExactHederaScheme(signer));
+  client.setSpendControls({ allowedAssets: [{ network, asset, maxAmountPerPayment: maxAmountAtomic }] });
+  const http = new x402HTTPClient(client);
   const payloadBody = body === null ? undefined : JSON.stringify(body);
   const request = (extraHeaders = {}) => fetchImpl(target, {
     method,
