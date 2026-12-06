@@ -400,6 +400,37 @@ test('paid /ask cites only existing verdict ids, books inference cost, and repla
   assert.equal(settled, 1);
 });
 
+test('live demo endpoint refuses cleanly when no demo buyer is configured, and /docs serves the README', async (t) => {
+  const directory = await mkdtemp(join(tmpdir(), 'hubx-demoep-'));
+  t.after(() => rm(directory, { recursive: true, force: true }));
+  const verdictPath = join(directory, 'routes.json');
+  await writeFile(verdictPath, JSON.stringify([]));
+  const paymentServer = new x402ResourceServer({
+    async getSupported() {
+      return { kinds: [{ x402Version: 2, scheme: 'exact', network: PAYMENT_NETWORK, extra: offer.extra }], extensions: [], signers: {} };
+    },
+    async verify() { return { isValid: true, payer: '0.0.500' }; },
+    async settle() { return { success: true, network: PAYMENT_NETWORK, transaction: '0.0.502@1796400000.000000001', amount: '10000', payer: '0.0.500' }; },
+  });
+  paymentServer.register(PAYMENT_NETWORK, new ExactHederaScheme({
+    defaultAssets: { [PAYMENT_NETWORK]: { asset: TESTNET_USDC, decimals: 6 } },
+  }));
+  const app = createDeskApp({ paymentServer, payTo: recipientId, topicId: '0.0.601', verdictPath });
+  const server = app.listen(0, '127.0.0.1');
+  t.after(() => new Promise(resolve => server.close(resolve)));
+  await once(server, 'listening');
+  const { port } = server.address();
+
+  const demo = await fetch(`http://127.0.0.1:${port}/demo/run`, { method: 'POST' });
+  assert.equal(demo.status, 503);
+  assert.match((await demo.json()).error, /not configured/);
+
+  const docs = await fetch(`http://127.0.0.1:${port}/docs`);
+  assert.equal(docs.status, 200);
+  assert.match(docs.headers.get('content-type') ?? '', /markdown/);
+  assert.match(await docs.text(), /HubX/);
+});
+
 test('ledger rejects invalid envelopes before any network request', async () => {
   const logLedger = createLedgerLogger(null, '0.0.601');
   await assert.rejects(logLedger({ type: 'other', details: {} }), /supported type/);

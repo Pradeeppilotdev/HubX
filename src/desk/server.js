@@ -1,6 +1,6 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { Client, PrivateKey } from '@hiero-ledger/sdk';
+import { AccountInfoQuery, Client, PrivateKey } from '@hiero-ledger/sdk';
 import { HTTPFacilitatorClient, x402HTTPResourceServer, x402ResourceServer } from '@x402/core/server';
 import { paymentMiddlewareFromHTTPServer } from '@x402/express';
 import { ExactHederaScheme } from '@x402/hedera/exact/server';
@@ -14,6 +14,8 @@ import { applyRisk, normalizeRisk, sizeScaleFor } from './risk-filter.js';
 import { createClientHederaSigner } from '@x402/hedera';
 import { handleMcp } from './mcp.js';
 import { readHbarUsdComparison } from './oracle.js';
+import { buildInferencePrompt, executeTestnetSwap, parseLlmAction, runAgent } from './agent.js';
+import { buyVerdict } from './buy.js';
 import { readFileSync } from 'node:fs';
 import { readFile as readJsonFile } from 'node:fs/promises';
 import { BRIEF_PRICE_ATOMIC, MARKET_PATH, PAYMENT_NETWORK, requireHttpsOrigin, PAYMENT_ASSET, VERDICT_PATH } from './offer.js';
@@ -542,6 +544,177 @@ export function createDeskApp({ paymentServer, payTo, logLedger, topicId, verdic
     } catch (error) {
       console.error(`HubX ledger summary: ${error.message}`);
       return response.status(503).json({ error: 'Ledger summary unavailable' });
+    }
+  });
+  // Live in-browser agent demo: a judge clicks once, the desk's own trader
+  // wallet buys a verdict (x402), buys an LLM rationale (Rhizo x402), passes
+  // deterministic guardrails and executes a testnet swap — every step booked
+  // to HCS by the normal sale/agent paths. Testnet only, rate-limited, and
+  // capped per process so a public button cannot drain the demo wallet.
+  const DEMO_COOLDOWN_MS = 90_000;
+  const DEMO_MAX_RUNS = 12;
+  const demoState = { running: false, done: false, error: null, result: null, lines: [], lastRunAt: 0, runCount: 0 };
+  const demoStatus = () => ({
+    running: demoState.running, done: demoState.done, error: demoState.error,
+    result: demoState.result, lines: demoState.lines, runsUsed: demoState.runCount,
+  });
+
+  async function executeDemoRun({ buyerId, buyerKey }) {
+    const push = (line) => { demoState.lines.push(line); };
+    const signer = createClientHederaSigner(buyerId, buyerKey, { network: PAYMENT_NETWORK });
+    const buyerClient = Client.forTestnet().setOperator(buyerId, buyerKey);
+    let budgetHbar = 0.25;
+    const rules = { minLiquidityUsd: 100000, maxLossPct: 5 };
+    const readTreasury = async () => {
+      const info = await new AccountInfoQuery().setAccountId(buyerId).execute(buyerClient);
+      return Number(info.balance.toTinybars()) / 1e8;
+    };
+    try {
+      push(`Resolving ${process.env.HUBX_ENS_NAME ?? 'hubxdesk.eth'} on ENS (endpoint + payment preferences on-chain)…`);
+      const treasuryNow = await readTreasury().catch(() => null);
+      if (treasuryNow) budgetHbar = Math.min(0.5, treasuryNow * 0.07);
+      push(`Treasury ${treasuryNow ? `${treasuryNow.toFixed(2)} HBAR` : 'unavailable'} → demo budget ${budgetHbar.toFixed(3)} HBAR (guardrail cap: 10% of treasury)`);
+      const summaries = await readPoolSummaries({ path: verdictPath });
+      const candidates = summaries
+        .filter((pool) => (pool.verdict === 'TOP_PICK' || pool.verdict === 'SUPPLY')
+          && (pool.liquidityUsd ?? 0) >= rules.minLiquidityUsd && pool.apr30 !== null)
+        .sort((a, b) => b.apr30 - a.apr30);
+      const pick = candidates[0];
+      const blocked = summaries.find((pool) => pool.verdict === 'AVOID');
+      if (!pick) throw new Error('No conservative candidate qualifies right now');
+      push(`Client rules (≥$100k liquidity, ≤5% max loss) → picked ${pick.pair} (${pick.verdict}, ${pick.apr30.toFixed(2)}% 30d APR)`);
+      const buyInference = async ({ poolId, verdict, reason, asset }) => {
+        push('Buying LLM rationale (Rhizo, x402)…');
+        const model = process.env.RHIZO_MODEL ?? 'nvidia/nemotron-3.5-bolt';
+        const callRhizo = () => buyX402Resource({
+          signer,
+          method: 'POST',
+          url: process.env.RHIZO_URL ?? 'https://api.rhizo.reza.dev/v1/chat/completions',
+          body: {
+            model,
+            messages: buildInferencePrompt({ poolId, verdict, reason, asset, budgetHbar, maxLossPct: rules.maxLossPct }),
+            max_tokens: 120,
+          },
+          network: PAYMENT_NETWORK,
+          asset: PAYMENT_ASSET,
+          maxAmountAtomic: process.env.RHIZO_MAX_ATOMIC ?? '10000',
+          timeoutMs: 120000,
+        });
+        let bought;
+        try { bought = await callRhizo(); } catch (error) {
+          if (!/502|503|timeout/i.test(error.message)) throw error;
+          bought = await callRhizo();
+        }
+        const parsed = parseLlmAction(bought.resource?.choices?.[0]?.message?.content ?? '');
+        return {
+          model,
+          text: bought.resource?.choices?.[0]?.message?.content ?? '',
+          ...parsed,
+          // Client budget is a hard bound on the model's proposal; the
+          // deterministic guardrail cap in decide() still has final say.
+          llmAmountHbar: parsed.llmAmountHbar != null ? Math.min(parsed.llmAmountHbar, budgetHbar) : parsed.llmAmountHbar,
+          amountAtomic: bought.amountAtomic,
+          asset: bought.asset,
+          settlement: bought.settlement,
+        };
+      };
+      const shared = {
+        requestedHbar: budgetHbar,
+        buyVerdictFn: (asset) => {
+          push(`Buying verdict ${asset} — 402 → settle 0.01 USDC via x402…`);
+          return buyVerdict(asset, { signer, recipientId: payTo, port: Number(process.env.PORT ?? 3000), origin });
+        },
+        getTreasuryHbar: readTreasury,
+        executeSwap: (hbarAmount) => {
+          push(`Guardrails passed — executing testnet swap (${hbarAmount} HBAR)…`);
+          // SDK balance reads (consensus nodes) — pilot egress blocks Mirror REST.
+          const readBalances = async (accountId) => {
+            const info = await new AccountInfoQuery().setAccountId(accountId).execute(buyerClient);
+            const rels = info.tokenRelationships;
+            let rel = null;
+            try { rel = rels?._map?.get?.(PAYMENT_ASSET) ?? rels?.get?.(PAYMENT_ASSET) ?? null; } catch { rel = null; }
+            return {
+              hbarTinybars: BigInt(info.balance.toTinybars().toString()),
+              usdcRaw: rel ? BigInt(rel.balance.toString()) : 0n,
+            };
+          };
+          return executeTestnetSwap({ client: buyerClient, buyerId, hbarAmount, readBalances });
+        },
+        logLedger,
+      };
+      const pickedRun = await runAgent({ poolId: pick.poolId, ...shared, buyInference });
+      push(`Decision: ${pickedRun.decision.action} — ${pickedRun.decision.reason}`);
+      if (pickedRun.swap) push(`Swap ${pickedRun.swap.status}: ${pickedRun.swap.transactionId}`);
+      if (pickedRun.swapError) push(`Swap failed: ${pickedRun.swapError}`);
+      if (pickedRun.inferenceError) push(`LLM rationale unavailable (${pickedRun.inferenceError}) — deterministic path continued`);
+      let blockedRun = null;
+      if (blocked) {
+        push(`Guardrail demo: evaluating ${blocked.pair} (${blocked.verdict})…`);
+        const { buyInference: _omit, ...sharedNoInference } = shared;
+        blockedRun = await runAgent({ poolId: blocked.poolId, ...sharedNoInference });
+        push(`Blocked: ${blockedRun.decision.action} / ${blockedRun.decision.reason} — booked to HCS, no trade executed.`);
+      }
+      demoState.result = {
+        pick: { pair: pick.pair, verdict: pick.verdict, poolId: pick.poolId },
+        decision: pickedRun.decision,
+        swap: pickedRun.swap ? { status: pickedRun.swap.status, transactionId: pickedRun.swap.transactionId } : null,
+        swapError: pickedRun.swapError ?? null,
+        blocked: blockedRun ? { pair: blocked.pair, decision: blockedRun.decision } : null,
+        sequences: [...pickedRun.ledgerSequences, ...(blockedRun?.ledgerSequences ?? [])],
+      };
+      push('Done — Ledger books below now include this run (HCS).');
+    } finally {
+      buyerClient.close();
+    }
+  }
+
+  app.post('/demo/run', async (_request, response) => {
+    response.set('Cache-Control', 'no-store');
+    if (PAYMENT_NETWORK !== 'hedera:testnet') {
+      return response.status(403).json({ error: 'Live demo runs on testnet only' });
+    }
+    const buyerId = process.env.HEDERA_BUYER_ID;
+    if (!HEDERA_ENTITY_ID.test(buyerId ?? '') || !process.env.HEDERA_BUYER_KEY) {
+      return response.status(503).json({ error: 'Demo buyer not configured on this desk' });
+    }
+    if (demoState.running) return response.status(409).json({ error: 'Demo already running', status: demoStatus() });
+    const waitMs = DEMO_COOLDOWN_MS - (Date.now() - demoState.lastRunAt);
+    if (demoState.lastRunAt && waitMs > 0) {
+      return response.status(429).json({ error: `Demo cooldown — try again in ${Math.ceil(waitMs / 1000)}s`, status: demoStatus() });
+    }
+    if (demoState.runCount >= DEMO_MAX_RUNS) {
+      return response.status(429).json({ error: 'Live demo budget for this session is used up — past runs are on the HCS ledger', status: demoStatus() });
+    }
+    let buyerKey;
+    try { buyerKey = PrivateKey.fromString(process.env.HEDERA_BUYER_KEY); }
+    catch { return response.status(503).json({ error: 'Demo buyer not configured on this desk' }); }
+    demoState.running = true;
+    demoState.done = false;
+    demoState.error = null;
+    demoState.result = null;
+    demoState.lines = [];
+    demoState.lastRunAt = Date.now();
+    demoState.runCount++;
+    executeDemoRun({ buyerId, buyerKey })
+      .catch((error) => { demoState.error = error.message; console.error(`HubX demo run: ${error.message}`); })
+      .finally(() => { demoState.running = false; demoState.done = true; });
+    return response.status(202).json({ started: true, status: demoStatus() });
+  });
+
+  app.get('/demo/status', (_request, response) => {
+    response.set('Cache-Control', 'no-store');
+    return response.json(demoStatus());
+  });
+
+  app.get('/docs', async (_request, response) => {
+    response.set('Cache-Control', 'no-store');
+    try {
+      const readmePath = fileURLToPath(new URL('../../README.md', import.meta.url));
+      const markdown = await readJsonFile(readmePath, 'utf8');
+      return response.type('text/markdown; charset=utf-8').send(markdown);
+    } catch (error) {
+      console.error(`HubX docs: ${error.message}`);
+      return response.status(503).json({ error: 'Docs unavailable' });
     }
   });
   app.get('/.well-known/agent.json', (request, response) => {

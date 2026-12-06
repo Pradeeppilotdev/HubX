@@ -50,7 +50,8 @@
     <header class="topbar">
       <span class="crumb"><a href="/">HubX</a> Market desk</span>
       <span class="topbar-chips">
-        <label class="theme-toggle"><input type="checkbox" id="theme-toggle" aria-label="Switch between light and dark theme"><span>Dark</span></label>
+        <label class="theme-toggle"><input type="checkbox" id="theme-toggle" aria-label="Switch between light and dark theme"><span id="theme-label">Dark</span></label>
+        <a class="chip" href="https://github.com/Pradeeppilotdev/HubX" target="_blank" rel="noopener">GitHub ↗</a>
       </span>
     </header>
     <div class="wrap">
@@ -151,6 +152,11 @@
             <div><span>Guardrails</span><strong>Freshness · size cap · oracle</strong></div>
             <div><span>On this verdict</span><strong id="agent-action-outcome">—</strong></div>
           </div>
+          <div class="demo-run">
+            <button type="button" class="demo-btn" id="demo-run-btn">Run live agent demo</button>
+            <span class="demo-hint">Testnet · buys a real verdict via x402, guardrails decide, swap settles on Hedera</span>
+          </div>
+          <pre class="demo-log" id="demo-log" hidden aria-live="polite"></pre>
         </section>
       </div>
     </div>
@@ -232,7 +238,7 @@
     </section>
 
     <footer class="desk-footer">
-      <p>Market data from Hedera mainnet, scored against staking. Payments and execution on Hedera testnet. Mainnet verdicts, testnet execution — labelled as such everywhere.</p>
+      <p>Market data from Hedera mainnet, scored against staking. Payments and execution on Hedera testnet. Mainnet verdicts, testnet execution — labelled as such everywhere. <a href="https://github.com/Pradeeppilotdev/HubX" target="_blank" rel="noopener">Source on GitHub ↗</a> · <a href="/docs">Docs</a></p>
     </footer>
     </div>
   </main>

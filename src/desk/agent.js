@@ -91,7 +91,7 @@ async function poolUsdcRaw(mirrorBase, accountId, fetchImpl = fetch) {
  */
 export async function executeTestnetSwap({
   client, buyerId, hbarAmount, slippageBps = GUARDS.slippageBps,
-  mirrorBase = 'https://testnet.mirrornode.hedera.com/api/v1', fetchImpl = fetch,
+  mirrorBase = 'https://testnet.mirrornode.hedera.com/api/v1', fetchImpl = fetch, readBalances = null,
 }) {
   try {
     const associate = new TokenAssociateTransaction().setAccountId(buyerId).setTokenIds([TESTNET_V2.poolUsdcId]);
@@ -107,7 +107,8 @@ export async function executeTestnetSwap({
   const tinybars = BigInt(Math.round(hbarAmount * 1e8));
   const expectedUsdcRaw = (tinybars * BigInt(Math.round(priceUsdPerHbar * 1e6))) / 100000000n;
   const minOut = (expectedUsdcRaw * BigInt(10_000 - slippageBps)) / 10000n;
-  const before = await poolUsdcRaw(mirrorBase, buyerId, fetchImpl);
+  const readBalancesFn = readBalances ?? ((accountId) => poolUsdcRaw(mirrorBase, accountId, fetchImpl));
+  const before = await readBalancesFn(buyerId);
 
   const calldata = encodeExactInputSingle({
     tokenInEvm: idToEvm(TESTNET_V2.whbarId),
@@ -120,7 +121,7 @@ export async function executeTestnetSwap({
   });
   const transaction = await new ContractExecuteTransaction()
     .setContractId(TESTNET_V2.routerId)
-    .setGas(1_200_000)
+    .setGas(300_000)
     .setPayableAmount(Hbar.fromTinybars(tinybars))
     .setFunctionParameters(calldata)
     .execute(client);
@@ -131,7 +132,7 @@ export async function executeTestnetSwap({
   let after = before;
   for (let attempt = 0; attempt < 9 && after.usdcRaw === before.usdcRaw; attempt++) {
     await new Promise((resolve) => setTimeout(resolve, 2000));
-    after = await poolUsdcRaw(mirrorBase, buyerId, fetchImpl);
+    after = await readBalancesFn(buyerId);
   }
   return {
     status,

@@ -19,19 +19,23 @@ let poolQuery = '';
 let currentProfile = 'balanced';
 let currentSizeScale = 1;
 let ledgerTopicId = null;
+let currentLedger = null;
 
 let storedTheme = null;
 try { storedTheme = localStorage.getItem('hubx-theme'); } catch { storedTheme = null; }
 if (storedTheme === 'dark' || storedTheme === 'light') document.documentElement.dataset.theme = storedTheme;
 const themeToggle = byId('theme-toggle');
 if (themeToggle) {
-  themeToggle.checked = document.documentElement.dataset.theme
+  themeToggle.checked = document.querySelector(':root') && document.documentElement.dataset.theme
     ? document.documentElement.dataset.theme === 'dark'
     : typeof window.matchMedia === 'function' && window.matchMedia('(prefers-color-scheme: dark)').matches;
+  const syncThemeLabel = () => { const el = byId('theme-label'); if (el) el.textContent = themeToggle.checked ? 'Dark' : 'Light'; };
+  syncThemeLabel();
   themeToggle.addEventListener('change', () => {
     const mode = themeToggle.checked ? 'dark' : 'light';
     document.documentElement.dataset.theme = mode;
     try { localStorage.setItem('hubx-theme', mode); } catch { /* private mode */ }
+    syncThemeLabel();
   });
 }
 
@@ -361,6 +365,7 @@ try {
   const response = await fetch('/v1/pools');
   if (!response.ok) throw new Error();
   const { pools, offer, ledger, profile: initialProfile, sizeScale: initialSizeScale } = await response.json();
+  currentLedger = ledger;
   if (initialProfile) currentProfile = initialProfile;
   if (initialSizeScale != null) currentSizeScale = initialSizeScale;
   loadBooks(ledger);
@@ -892,6 +897,46 @@ const wordmarkEl = document.querySelector('.wordmark');
 wordmarkEl?.addEventListener('mouseenter', () => {
   const svg = wordmarkEl.querySelector('.brand-mark svg');
   if (svg) svg.replaceWith(svg.cloneNode(true));
+});
+
+let demoPoll = null;
+function renderDemoStatus(status) {
+  const log = document.getElementById('demo-log');
+  if (!log) return;
+  log.hidden = false;
+  log.textContent = (status.lines ?? []).join('\n') + (status.running ? '\n…' : '');
+  if (status.error) log.textContent += `\nError: ${status.error}`;
+  log.scrollTop = log.scrollHeight;
+}
+const demoBtn = document.getElementById('demo-run-btn');
+demoBtn?.addEventListener('click', async () => {
+  const log = document.getElementById('demo-log');
+  log.hidden = false;
+  log.textContent = 'Starting live agent run…\n';
+  demoBtn.disabled = true;
+  try {
+    const response = await fetch('/demo/run', { method: 'POST' });
+    const data = await response.json().catch(() => ({}));
+    if (data.status) renderDemoStatus(data.status);
+    if (!response.ok && data.error) log.textContent += `${data.error}\n`;
+    if (response.status === 503 || response.status === 403) { demoBtn.disabled = false; return; }
+  } catch {
+    log.textContent += 'Could not reach the desk server.\n';
+    demoBtn.disabled = false;
+    return;
+  }
+  clearInterval(demoPoll);
+  demoPoll = setInterval(async () => {
+    try {
+      const status = await (await fetch('/demo/status')).json();
+      renderDemoStatus(status);
+      if (!status.running) {
+        clearInterval(demoPoll);
+        demoBtn.disabled = false;
+        if (status.done && currentLedger) { loadBooks(currentLedger); reloadPools(); loadAllRoutes(); }
+      }
+    } catch { /* keep polling */ }
+  }, 2000);
 });
 
 loadAllRoutes();
