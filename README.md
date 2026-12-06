@@ -1,8 +1,10 @@
 # HubX
 
-**A market desk for agents.** HubX turns market evidence into verdicts with plain-English reasons and suggested actions across five lanes. An agent can discover the desk, inspect public summaries, pay for full evidence through x402, and decide whether to act. HubX records payments, costs, and the trader agent's decisions on Hedera Consensus Service (HCS). Market collection and scoring are read-only; the separate testnet trader demonstrates execution under its own controls.
+**A market desk for agents.** HubX reads every venue it covers and turns the evidence into a verdict, the reason for it, and the exact action to take — including "nothing is worth it right now". It covers five lanes: Hedera DeFi routes, Hedera memes, Ethereum tokens, Hyperliquid perps, and an oracle cross-check of Hedera pool prices. An agent can discover the desk, inspect public summaries, pay for full evidence through x402, and decide whether to act. HubX records payments, costs, and the trader agent's decisions on Hedera Consensus Service (HCS). Market collection and scoring are read-only; the separate testnet trader demonstrates execution under its own controls.
 
-[Open the live HubX site](https://3000-agqyg74ce2kalsrwylfztsupou.instabox.tech/) · [Agent card](https://3000-agqyg74ce2kalsrwylfztsupou.instabox.tech/.well-known/agent.json) · [HCS ledger](https://hashscan.io/testnet/topic/0.0.11740064) · [ENS identity](ENS.md)
+[Open the live HubX site](https://3000-agqyg74ce2kalsrwylfztsupou.instabox.tech/) · [Agent card](https://3000-agqyg74ce2kalsrwylfztsupou.instabox.tech/.well-known/agent.json) · [HCS ledger](https://hashscan.io/testnet/topic/0.0.11740064) · [ENS identity](ENS.md) · `hubxdesk.eth` · ERC-8004 agent #319
+
+The custom domain `hubx.onchainroamers.tech` is being set up; until it serves the desk, the instabox URL above is the live site.
 
 ## The five lanes
 
@@ -19,9 +21,9 @@ Readings are evidence, not a promise of returns. Wake identifies an emerging mov
 ## How the desk reaches an agent
 
 ```text
-AWS data desk (five read-only scoring lanes)
+AWS data desk (collectors + five read-only scoring engines)
             ↓ scheduled 15-minute file sync
-pilot x402 shop front (public summaries, paid full evidence, agent card, MCP)
+pilot shop front (x402 API, "Ask the desk" AI, agent card, MCP, HCS ledger)
             ↓
 HubX site and agent clients → HCS payment, cost, and decision ledger
 ```
@@ -35,17 +37,28 @@ An agent can call HubX as follows:
 3. The unpaid request returns an HTTP `402` payment offer. An x402 client pays Hedera testnet USDC and retries the request. The response contains the verdict, reason, readings, action, and pool evidence. An `Idempotency-Key` lets a client replay a settled request without a second charge.
 4. Apply the agent's own risk controls. HubX's demo trader buys a verdict, may buy a model rationale, and records either an executed testnet trade or a refusal on HCS.
 
+| Endpoint | Access | What it returns |
+| --- | --- | --- |
+| `GET /.well-known/agent.json`, `POST /mcp` | free | Discovery: the agent card, and MCP tools for pools, lane boards, and the ledger books |
+| `GET /v1/routes`, `/v1/pools`, `/v1/eth/verdicts`, `/v1/meme/verdicts`, `/v1/price/verdicts`, `/v1/oracle` | free | Public lane summaries: label, reason, and action per item |
+| `GET /verdict?asset=<poolId>`, `GET /v1/market?tokenId=<id>` | 0.01 USDC, x402 | One full route verdict with its evidence; one Hedera token market brief |
+| `GET /v1/meme/full`, `GET /v1/price/full` | 0.01 USDC, x402 | The full meme or perps lane with every reading |
+| `POST /ask` `{"question": "..."}` | 0.05 USDC, x402 | "Ask the desk": a natural-language answer built only from the live lane verdicts, citing their ids; when the model is unavailable the desk answers from its saved verdicts |
+| `GET /ledger/summary` | free | The desk's books, read from HCS |
+
+Every lane endpoint accepts `?risk=conservative|balanced|aggressive`. The profile never changes a verdict. It chooses which verdicts an agent sees and how large a suggested position is: conservative keeps only the strongest calls on trusted, liquid venues and scales size down; balanced is the standard set; aggressive also shows thin or untrusted items, labelled as such. Payments are Hedera testnet USDC through x402; unpaid requests get the `402` offer described above.
+
 For a working example, see [`src/desk/buy.js`](src/desk/buy.js) and [`src/desk/agent.js`](src/desk/agent.js). With a funded **testnet** buyer configured locally, `npm run desk:buy -- --verdict 0.0.3951117` performs the paid request. A read-only challenge can be inspected with `curl -i 'https://3000-agqyg74ce2kalsrwylfztsupou.instabox.tech/verdict?asset=0.0.3951117'`.
 
 ## Hedera: Most Profitable Agent
 
-HubX sells evidence through x402 and keeps a public HCS book of `call`, `fee_in`, `cost_out`, and `trade` events. The desk distinguishes payments from independent customer accounts from purchases made by its own trader. The ledger makes revenue, paid data inputs, and rejected or executed trades inspectable instead of presenting gross receipts as profit.
+HubX sells evidence through x402 and keeps a public HCS book of `call`, `fee_in`, `cost_out`, and `trade` events. The desk distinguishes payments from independent customer accounts from purchases made by its own trader. The ledger makes revenue, paid data inputs, and rejected or executed trades inspectable instead of presenting gross receipts as profit. The market data itself is free: public chain RPCs, the Hedera Mirror Node, SaucerSwap, and public exchange feeds. The costs that remain — model inference for `/ask` and the trader's rationale, verified price evidence, and HCS fees — are each booked as `cost_out` when paid.
 
 The live **testnet** run includes [a settled verdict payment](https://hashscan.io/testnet/transaction/0.0.9185802-1796447868-940891246), [its HCS receipt](https://testnet.mirrornode.hedera.com/api/v1/topics/0.0.11740064/messages/1), and [an executed demo trade](https://hashscan.io/testnet/transaction/0.0.11740066-1796453198-588315408). Independent Shopper and Spread agents also paid for verdicts; the desk separately booked Rhizo inference, Vouch price evidence, Kashf statements, and HCS network fees. **This is testnet revenue and cost evidence, not a claim of mainnet profit.** The live site shows the current books; [the desk implementation](src/desk/server.js) and [ledger helper](src/desk/ledger.js) show how a sale is recorded.
 
 ## Hedera: Smartest DeFi Agent
 
-The routes lane compares native staking, liquid staking, vaults, and SaucerSwap pools. It evaluates observed fees, rewards, impermanent loss, pool flow, and the cost of entering and leaving. For concentrated liquidity it compares full range with managed range and names the selected strategy. It uses live native staking as the benchmark and labels missing or unverified evidence rather than filling gaps with guesses.
+The routes lane compares native staking, liquid staking, vaults, and SaucerSwap pools. It evaluates observed fees, rewards, impermanent loss, pool flow, and the cost of entering and leaving. Its core reading is fee yield minus impermanent loss, measured against simply holding the tokens. For concentrated liquidity it simulates a managed range (rebalancing costs included), compares it with full range, and applies a tie-break that keeps full range unless managing the range is clearly better on both the 30-day and 60-day windows; the selected strategy is named in the verdict. It uses live native staking as the benchmark and labels missing or unverified evidence rather than filling gaps with guesses.
 
 The [oracle lane](oracle/README.md) checks a pool's own price against independent Chainlink and Supra prices when those feeds actually cover the asset. It reports one comparison per pool and withholds a bad flag when oracle coverage or freshness is insufficient. Token trust, issuer-controlled stablecoins, pool depth, and depeg evidence are separate checks. A route can therefore say `TOP_PICK` or `SUPPLY`, but it can also honestly say `WAIT`, `AVOID`, or `STAY_PUT`. The [ranked route report](routes/out/REPORT.md) and [route engine guide](routes/README.md) show the current evidence and limitations.
 
@@ -57,14 +70,18 @@ The five lane subnames — `routes.hubxdesk.eth`, `meme.hubxdesk.eth`, `eth.hubx
 
 ## Uniswap: Trading API integration
 
-The ETH lane verifies its watched pools on-chain and puts read-only **Uniswap Trading API quotes** into tradeable actions. A quote includes the chosen route and venue, output, estimated gas, and price impact context; the agent still decides whether to act. The implementation records when the API route differs from the lane's authoritative pool and flags custom-hook routes. The lane does not sign or submit Ethereum trades.
+The ETH lane verifies its watched pools on-chain and puts read-only **Uniswap Trading API quotes** into tradeable actions. A quote includes the chosen route and venue, output, estimated gas, and price impact context; the agent still decides whether to act. The implementation records when the API route differs from the lane's authoritative pool and flags custom-hook routes. The lane does not sign or submit Ethereum trades. Each quote also feeds a cost check: when gas, fees, and price impact would eat a meaningful part of a small trade, the action carries a cost warning before the agent acts, and thin pools carry a suggested maximum size.
 
 See the [Uniswap Trading API build feedback](eth-trading/FEEDBACK.md) for what worked, what was confusing, and the features we would request. The live [ETH lane preview](https://3000-agqyg74ce2kalsrwylfztsupou.instabox.tech/v1/eth/verdicts) exposes the current verdicts and actions.
 
 ## Track record: what the evidence changed
 
-- **Price-lane offline backtest:** `AVOID` beat the market by **1.7% at seven days**. `EXTENDED` correctly warned against chasing. A `BUY_ZONE` based on price alone failed. The operational lesson is to require derivatives confirmation before treating that label as an entry. This is a backtest result, separate from the forward record, and is the project owner's supplied result.
+Every paid call, sale, provider cost, and trade decision is written to the [HCS ledger](https://hashscan.io/testnet/topic/0.0.11740064), so the desk's own activity can be replayed rather than taken on trust. The results below come from the lanes' own track-record files and backtests.
+
+- **Perps (price lane), 365-day backtest, Dec 2025 – Dec 2026, with Binance derivatives data:** a historical replay of the live engine, net of trading fees and funding, kept separate from the forward record. Coins labelled `AVOID` underperformed the rest of the market by about **1.7% at seven days**. `EXTENDED` ("don't chase") was right: the moves it kept agents out of went against them. Shorts confirmed by the derivatives layer beat a random entry on the same coin by about **1.4% at 24 hours**. Longs did not pass the test set before the run, so the desk publishes **no longs** right now; in a bearish year that is the honest answer.
+- **ETH lane, live record:** "don't buy" calls were right — after a "don't chase" call the token fell by about 4% on average across the scored calls. A separate test of quick rotations on `HOT` calls found that a $100 round trip on Ethereum loses about **1.6% to fees and gas** before any price move, and no rotation setting was clearly positive after costs. The desk therefore warns agents about cost before small trades instead of encouraging churn.
 - **ETH lane forward record, snapshot December 5, 2026:** the live tracker scored published verdict changes against the same-window pot average. `COOLED` had a **+1.395 percentage-point one-hour edge** across **163 scored episodes**. `HOT` had a **+0.477-point one-hour edge** across **610**, but its six-hour edge was **−1.430 points** across **321**. No full-day windows had matured in that snapshot. These mixed outcomes are why the desk shows a reason and risk context with each call; they are not a profitability claim. Source: the live `eth-trading/out/track_record.json` on the AWS desk; methodology is in [the ETH lane guide](eth-trading/README.md).
+- **Hedera DeFi routes:** the current top pick, the SAUCE/HBAR V2 pool, earned about **34–36% net APR versus holding** the two tokens over the 30- and 60-day windows. Stader HBARX returns **5.9% against 1.8%** for native staking, with a one-day unstake. Routes that lose to holding, or rely on unverified returns, are published as `AVOID` or `WAIT` — see the [route report](routes/out/REPORT.md).
 
 ## Repository map
 
