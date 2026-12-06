@@ -74,3 +74,149 @@ See the [Uniswap Trading API build feedback](eth-trading/FEEDBACK.md) for what w
 - [`src/desk/`](src/desk/) — x402 shop front, agent discovery, buyer, trader, HCS ledger, and site.
 
 The five scoring lanes use read-only market and chain data. The paid testnet trader is a separate demonstration client. See each lane's guide for sources and operational limitations.
+
+## Appendix: run it and check the evidence
+
+## Run the testnet desk
+
+The desk serves `GET /verdict?asset=<poolId>` and
+`GET /v1/market?tokenId=<id>` for **0.01 Hedera testnet USDC** each.
+Pool verdicts come from the mainnet SaucerSwap scorer. Payments use the
+x402.org testnet facilitator, and each settled call writes one `call` event to HCS.
+
+Generate the pool verdicts from the completed backfill before starting the desk.
+
+```sh
+node routes/run.js --input market-backfill-v2.json
+```
+
+The scorer writes `routes/out/routes.json` and a readable report. The desk
+loads the saved verdict for the requested pool before offering payment.
+Set `HUBX_VERDICTS_PATH` if the verdict file is stored elsewhere.
+
+1. Create an operator account through the Hedera testnet portal and fund it
+   with faucet test HBAR. Save the operator ID and DER key in the local,
+   ignored `.env` file.
+2. Run `npm run desk:provision`. This associates the operator with test USDC,
+   creates the `hubx-ledger` topic, and creates and associates a separate buyer.
+   The command stores the buyer credentials and topic ID in `.env` and prints
+   the public account and topic IDs. A subsequent run uses the saved IDs.
+3. Request testnet USDC from Circle for the operator and buyer using those
+   public account IDs.
+
+```dotenv
+HEDERA_OPERATOR_ID=0.0.YOUR_TESTNET_ACCOUNT
+HEDERA_OPERATOR_KEY=YOUR_TESTNET_DER_PRIVATE_KEY
+```
+
+The desk listens on `127.0.0.1:3000` by default.
+
+```sh
+npm ci --ignore-scripts
+npm run desk:provision
+npm run desk
+```
+
+Open [the HubX desk](http://127.0.0.1:3000/) to compare saved pool verdicts,
+copy an x402 request, and inspect the recorded testnet purchase. The browser
+loads pool summaries from the saved verdict file. Agent clients can buy the
+full verdict and its scoring evidence at `/verdict`.
+
+Once the buyer holds test USDC, use a separate terminal for the demo.
+
+```sh
+curl -i 'http://127.0.0.1:3000/verdict?asset=0.0.3951117'
+npm run desk:buy -- --verdict 0.0.3951117
+```
+
+The unpaid request returns HTTP 402. The buyer checks the recipient, asset,
+network, and amount before authorizing one payment. It prints the verdict,
+payment and HCS submission HashScan links, the topic sequence, and a Mirror
+Node link to the exact message. If HCS submission is unconfirmed, the desk
+logs the payment information for follow-up.
+
+The shared `logLedger(event)` helper supports `call`, `fee_in`, `cost_out`,
+and `trade` events in the shape `{type, ts, details}`. The demo publishes
+payment and asset identifiers in `details`.
+
+### Trader agent: decide, then act
+
+`src/desk/agent.js` closes the loop. The trader agent pays for a verdict
+through the same x402 flow, applies deterministic guardrails, and — only on
+`TOP_PICK`/`SUPPLY` — executes a real SaucerSwap V2 swap on Hedera testnet
+(router `0.0.1414040`, WHBAR/USDC fee-3000 pool `0.0.9283328`). Every step is
+written to the desk HCS topic: `fee_in` (desk revenue), `cost_out` (trader's
+verdict purchase), and `trade` (executed swap or guardrail rejection).
+
+```sh
+npm run desk:agent -- --verdict 0.0.3951117 --dry-run   # decide only, no payment or tx
+npm run desk:agent -- --verdict 0.0.3951117             # pay, decide, execute, log
+npm run desk:agent -- --verdict 0.0.8315114             # AVOID: buys data, refuses to trade
+npm run desk:agent -- --verdict 0.0.3951117 --inference # + buy a Rhizo model rationale over x402
+```
+
+Both paid endpoints are **retry-safe**: send an `Idempotency-Key` header and
+a settled response is replayed without a second charge
+(`HubX-Idempotent-Replay: true`), so a buyer retrying after a lost response
+never pays twice. Our own buyer CLI sends a fresh key per purchase
+(override with `HUBX_IDEMPOTENCY_KEY`). With `--inference` the trader also
+buys a model proposal from Rhizo (`nvidia/nemotron-3.5-bolt`, 0.003 USDC
+testnet) over the generic x402 rail (`src/desk/generic-buy.js`) and books it
+as `cost_out`. The model may propose a bounded action/amount within the
+client budget; deterministic guardrails remain authoritative — a model
+"refuse" or smaller amount only tightens the decision, never overrides a
+guard. The verdict scores a **mainnet** route; execution is a **testnet**
+swap on a separate demonstration pool (WHBAR/USDC `0.0.9283328`), labeled
+as such in every output. `npm run desk:demo` runs the full client flow
+("put X HBAR to work, conservative" → pick → buy → propose → execute →
+guardrail block) and resolves `hubxdesk.eth` first when ENS is configured.
+
+| Guardrail | Rule |
+| --- | --- |
+| Verdict gate | Only `TOP_PICK`/`SUPPLY` may trade; `WAIT`/`AVOID` are logged rejections |
+| Freshness | Verdicts older than 7 days are refused as `stale_verdict` |
+| Size | Requested HBAR must be ≤ min(2 HBAR hard cap, 10% of trader treasury) |
+| Slippage | `amountOutMinimum` derived from live pool `slot0` price, 2% buffer |
+| Books | `fee_in`/`cost_out`/`trade` events aggregate live on the desk page and via the CLI `books` output |
+
+Verified live on testnet, Dec 5, 2026 (topic `0.0.11740064`):
+
+- `TOP_PICK` SAUCE/HBAR V2 → paid 0.01 USDC, executed 0.1 HBAR →
+  0.193762 pool-USDC swap
+  ([tx](https://hashscan.io/testnet/transaction/0.0.11740066-1796453198-588315408),
+  HCS seq 8 `trade EXECUTED`).
+- `AVOID` HBAR/BONZO V2 → paid for the verdict, guardrail refused execution
+  (HCS seq 12 `trade REJECTED`, reason `verdict_avoid`).
+- Desk page "Ledger books" reads the same HCS topic live from the Mirror
+  Node and totals calls, revenue, purchases, and trade outcomes.
+
+
+### Economics
+
+| Item | Current evidence |
+| --- | --- |
+| Price | 0.01 Hedera testnet USDC per successful request. |
+| Market data | Public SaucerSwap and Hedera reads. |
+| Ledger cost | The operator paid 708,289 tinybar (0.00708289 test HBAR) to submit the verified HCS receipt. |
+| Paid provider input | Rhizo inference: 0.003 USDC (testnet) per rationale, settled `0.0.7162784@1796456777.356099952`, booked as `cost_out/inference_purchase` on HCS. The desk wallet itself also paid inputs: Vouch verified price feed 0.0032 USDC (`0.0.7162784@1796476345.401287066`, HCS seq 64) and Kashf statement fees (0.10 USDC ×2) — same operator account that receives customer verdict payments. |
+| Independent customer revenue | Verified on Mirror Node from independent accounts: Shopper agent `0.0.11727234` paid 0.01 USDC twice across two public retry tests (`…1796463447…`, `0.0.9185802@1796469668.407689432`; board pass entry #40) and Spread agent `0.0.11695211` paid 0.01 USDC for a verdict (`0.0.9185802@1796463562.481328767`; reciprocal signal purchase booked as a swap, not outside revenue). An independent Kashf statement of the operator account (attestation hash `f3fff8f7…`, HCS-anchored) classifies the Shopper/Spread receipts as "other" — no lineage link found within 3 hops — while correctly flagging our own trader purchases as related-party; testnet faucet-graph limits prevent their stricter "external" label (their stated limit). Builder-account purchases are excluded from headline revenue. |
+
+Track provider costs and receipts in their respective currencies. Report net
+USDC after settled provider costs, and report HBAR network fees and hosting
+separately until there is a measured conversion or billing basis.
+
+### Verified testnet run
+
+On December 5, 2026, the buyer paid 0.01 Hedera testnet USDC for pool
+`0.0.3951117`. HubX returned `TOP_PICK` for SAUCE/HBAR V2 and recorded the
+payment ID and verdict in HCS topic `0.0.11740064`, message 1.
+
+- [Payment transaction](https://hashscan.io/testnet/transaction/0.0.9185802-1796447868-940891246)
+- [HCS submission](https://hashscan.io/testnet/transaction/0.0.11727475-1796447878-666354604)
+- [Ledger message](https://testnet.mirrornode.hedera.com/api/v1/topics/0.0.11740064/messages/1)
+
+- [x402 network and asset support](https://docs.x402.org/core-concepts/network-and-token-support)
+- [Hedera consensus message submissions](https://docs.hedera.com/native/consensus/submit-message)
+- [Hedera testnet portal](https://portal.hedera.com/)
+- [Hedera test HBAR faucet](https://portal.hedera.com/faucet)
+- [Circle test USDC faucet](https://faucet.circle.com/)
