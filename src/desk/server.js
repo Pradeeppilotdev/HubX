@@ -522,16 +522,19 @@ export function createDeskApp({ paymentServer, payTo, logLedger, topicId, verdic
     ? 'https://mainnet-public.mirrornode.hedera.com/api/v1'
     : 'https://testnet.mirrornode.hedera.com/api/v1';
   async function readLedgerEvents() {
-    const response = await fetch(`${mirrorBase}/topics/${topicId}/messages?limit=100&order=desc`);
-    if (!response.ok) throw new Error(`Mirror Node topic read failed: HTTP ${response.status}`);
-    const body = await response.json();
-    return (body.messages ?? []).map((message) => {
-      try {
-        return JSON.parse(Buffer.from(message.message, 'base64').toString('utf8'));
-      } catch {
-        return null;
+    const events = [];
+    let nextUrl = `${mirrorBase}/topics/${topicId}/messages?limit=100&order=desc`;
+    for (let page = 0; page < 4 && nextUrl; page++) {
+      const response = await fetch(nextUrl);
+      if (!response.ok) throw new Error(`Mirror Node topic read failed: HTTP ${response.status}`);
+      const body = await response.json();
+      for (const message of body.messages ?? []) {
+        try { events.push(JSON.parse(Buffer.from(message.message, 'base64').toString('utf8'))); } catch { /* skip malformed */ }
       }
-    }).filter(Boolean);
+      const next = body.links?.next;
+      nextUrl = next ? new URL(next, mirrorBase).href : null;
+    }
+    return events;
   }
   async function readBooks() {
     return { topicId, ...aggregateBooks(await readLedgerEvents()) };

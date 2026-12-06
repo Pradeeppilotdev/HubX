@@ -319,9 +319,16 @@ async function loadBooks(ledger) {
   ledgerTopicId = ledger.topicId;
   topicLink.href = `https://hashscan.io/testnet/topic/${encodeURIComponent(ledger.topicId)}`;
   try {
-    const response = await fetch(`https://testnet.mirrornode.hedera.com/api/v1/topics/${encodeURIComponent(ledger.topicId)}/messages?limit=100&order=desc`);
-    if (!response.ok) throw new Error();
-    const { messages } = await response.json();
+    const messages = [];
+    let nextUrl = `https://testnet.mirrornode.hedera.com/api/v1/topics/${encodeURIComponent(ledger.topicId)}/messages?limit=100&order=desc`;
+    for (let page = 0; page < 4 && nextUrl; page++) {
+      const response = await fetch(nextUrl);
+      if (!response.ok) throw new Error();
+      const body = await response.json();
+      messages.push(...(body.messages ?? []));
+      const next = body.links?.next;
+      nextUrl = next ? new URL(next, 'https://testnet.mirrornode.hedera.com/api/v1').href : null;
+    }
     const events = (messages ?? []).map((message) => {
       try {
         const bytes = Uint8Array.from(atob(message.message), (c) => c.charCodeAt(0));
