@@ -570,7 +570,7 @@ export function createDeskApp({ paymentServer, payTo, logLedger, topicId, verdic
       return Number(info.balance.toTinybars()) / 1e8;
     };
     try {
-      push(`Resolving ${process.env.HUBX_ENS_NAME ?? 'hubxdesk.eth'} on ENS (endpoint + payment preferences on-chain)…`);
+      push(`Identity: ${process.env.HUBX_ENS_NAME ?? 'hubxdesk.eth'} — ENS records carry endpoint + payment preferences (verified in ENS.md)`);
       const treasuryNow = await readTreasury().catch(() => null);
       if (treasuryNow) budgetHbar = Math.min(0.5, treasuryNow * 0.07);
       push(`Treasury ${treasuryNow ? `${treasuryNow.toFixed(2)} HBAR` : 'unavailable'} → demo budget ${budgetHbar.toFixed(3)} HBAR (guardrail cap: 10% of treasury)`);
