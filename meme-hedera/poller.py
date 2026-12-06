@@ -923,19 +923,37 @@ def write_verdicts(c):
         reason += (" | shape overlay only (no locked combined verdict exists in the formula "
                    "doc; human decides). positive readings: %s"
                    % (", ".join(pos) if pos else "none"))
+        # Action layer (read-only): what to actually do for this shape.
+        # Additive -- never changes the label, reason, readings, or trust rule.
+        import meme_actions
+        a_pool = POOL_CACHE.get(pp) or {}
+        if pp and a_pool.get("fee") is None:
+            _pf = c.execute("SELECT fee FROM pools WHERE id=?", (pp,)).fetchone()
+            if _pf:
+                a_pool = dict(a_pool); a_pool["fee"] = _pf[0]
+        a_snap = c.execute("SELECT ts, price_usd, reserve_a_usd, reserve_b_usd, pool_id "
+                           "FROM snapshots WHERE token_id=? AND pool_id=? AND price_usd>0 "
+                           "ORDER BY ts DESC LIMIT 1", (tok, pp)).fetchone()
+        a_action = meme_actions.build_action(label, NAMED.get(tok, tok), tok, a_pool,
+                                             TOK_CACHE, a_snap, trust, treason, c=c)
         verdicts.append({"id": "hedera-meme-" + NAMED.get(tok, tok).lower(),
                          "lane": "meme", "asset": NAMED.get(tok, tok), "chain": "hedera",
                          "label": label, "reason": reason,
-                         "readings": res["readings"], "action": _label_action(label),
+                         "readings": res["readings"], "action": a_action,
                          "ts": iso})
     if not verdicts:
         verdicts.append({"id": "hedera-meme", "lane": "meme", "asset": "none",
                          "chain": "hedera", "label": "NO_DATA",
                          "reason": "No tracked token passes the doc's Normal Picker gate "
-                                   "(liquidity >= $5,000; 24h txs >= 100; usable primary pool "
-                                   "and price). Data plumbing is live; do not guess.",
+                                   "(not enough liquidity or daily trading, or no usable primary "
+                                   "pool and price). Data plumbing is live; do not guess.",
                          "readings": {k: "UNRESOLVED" for k in READINGS},
-                         "action": "no-trade", "ts": iso})
+                         "action": None, "ts": iso})
+    # Gate numbers stay internal: readings carry them in "_detail", which goes to the log, not to verdicts.json.
+    for v in verdicts:
+        for rk, rv in (v.get("readings") or {}).items():
+            if isinstance(rv, dict) and "_detail" in rv:
+                log("detail %s %s: %s" % (v["asset"], rk, rv.pop("_detail")))
     path = os.path.join(OUT_DIR, "verdicts.json")
     tmp = path + ".tmp"
     with open(tmp, "w") as f:

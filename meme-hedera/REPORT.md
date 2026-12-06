@@ -22,17 +22,19 @@ Built 2026-12-04. Read-only. Everything lives in `~/hubx/meme-hedera/` on this V
 
 `readings.py` implements the nine readings **exactly** from `hubX/Petty_Larceny_Formulas.md`:
 
-| Reading | Doc source | Positive threshold |
+| Reading | Doc source | Turns positive when |
 |---|---|---|
-| Wake | Channel A Wake-Up V2 (40 m, Theil-Sen log-price, S·C, reliability R) | H≥0.50 and R≥0.16 → PROMOTED |
-| Current Heat | Channel 3 #7 (same H=S·C, display only) | none (display) |
-| Continuation | Channel R #5 (UP·UA·UB, second-strongest, integrity gate on move hold) | C≥0.30 |
-| Short-Term Fade | Channel R #8 (cleaned log-price slopes, prior bins 28–35 vs current 36–39) | F≥0.25 |
-| Extension | Channel R #3 (base/peak on 5-bin Hampel-cleaned log-price bin path, reset rule) | E_core≥0.15 |
-| Pace Ignition | Channel R #2 (quadratic fit of ln(1+tx count) over 40×3 m bins) | P_core≥0.40 |
-| Exhaustion | Channel R #4 (level drop + negative slope + demand reversal + price retention) | E_exh≥0.40 |
-| Buy Juice | Channel 3 #1, **blocks scaled 5×60 → 5×20 per spec** (doc's constants kept as-is) | none locked (value only) |
-| Liquidity Deep Check | Channel 3 #3 (Q_M·Q_V·S_L with 5/15/30 m net LP removal) | none locked (value only) |
+| Wake | Channel A Wake-Up V2 (robust log-price slope over the recent window, heat and reliability) | the token is heating up and the move is reliable → PROMOTED |
+| Current Heat | Channel 3 #7 (same heat as Wake, display only) | never (display only) |
+| Continuation | Channel R #5 (price, activity and buying legs, integrity check on the move holding) | the move keeps going with support |
+| Short-Term Fade | Channel R #8 (cleaned log-price slopes, earlier stretch vs latest bins) | an earlier rise is clearly losing pace |
+| Extension | Channel R #3 (base and peak on the cleaned log-price bin path, reset rule) | price is stretched well above its recent base |
+| Pace Ignition | Channel R #2 (curve fit of trade counts over recent bins) | trading activity is accelerating |
+| Exhaustion | Channel R #4 (level drop + negative slope + demand reversal + price retention) | the move shows clear signs of running out |
+| Buy Juice | Channel 3 #1, **smaller trade blocks than the doc, per spec** (doc's constants kept as-is) | never (value only, no locked threshold) |
+| Liquidity Deep Check | Channel 3 #3 (market cap, volume and recent net LP removal) | never (value only, no locked threshold) |
+
+Exact thresholds and window sizes live in `readings.py` and `hubX/Petty_Larceny_Formulas.md`; outputs describe them in words only, and the numbers behind an UNRESOLVED or ineligible reading go to `logs/poller.out` (lines starting `detail`).
 
 Implementation conventions (kept faithful to the doc):
 
@@ -46,12 +48,12 @@ Implementation conventions (kept faithful to the doc):
   - Missing evidence = **UNRESOLVED** — blocks HOT, is not UNTRUSTED. With this method the scan completes for all 6 tracked tokens (a few pages each).
   - Live results (2026-12-04 22:27 UTC, all complete): HBAR **TRUSTED** (supply key = WHBAR wrapper contract, top-10 skipped); **DOVU 12.9%, SAUCE 49.2%, HBARX 40.7% — all TRUSTED** (SAUCE sits just under the 50% line; 570 M of its 934 M supply is in large contract holders, mostly the V1/V2 pools); gib 25.3% TRUSTED; BONZO 86.8% **FAILED** (fails the Picker gate anyway).
   - Note: an interim v1 run (22:20 UTC) read SAUCE at 74.1% → UNTRUSTED. That was wrong: v1's contract exclusion relied on the 500-most-recent-contracts list, which does not include the older pool contracts. The per-holder check + pools-table seeding fixed it; kept here as a caution against trusting concentration numbers without verified contract exclusion.
-- **Picker gate** (doc's Normal Picker): liquidity ≥ $5,000, 24h txs ≥ 100, valid primary pool, usable price. As of 2026-12-04: **DOVU (255 txs), SAUCE (129), HBAR (418) qualify**; gib (18), BONZO (7), HBARX (13) do not. If nothing qualifies, a single `NO_DATA` verdict is emitted.
+- **Picker gate** (doc's Normal Picker): enough liquidity and daily trading, a valid primary pool and a usable price. As of 2026-12-04: **DOVU, SAUCE and HBAR qualify**; gib, BONZO and HBARX trade too little. If nothing qualifies, a single `NO_DATA` verdict is emitted.
 - **Price path** = snapshots ∪ trade-implied prices (`usd_size / (out_amt if buy else in_amt)`) for the token's **primary pool only** (doc: pool epochs cannot be stitched). Binned into completed 3 m bins; Channel R base/peak and Fade slopes run on the 5-bin Hampel-cleaned log-price bin path.
 - **M (market cap)** = mirror-node `total_supply` × priceUsd (verified: DOVU ≈ $3.8 M, SAUCE ≈ $6.8 M). **L (two-sided pool TVL)** = `reserve_a_usd + reserve_b_usd`.
 - **LP deltas** for Liquidity Deep Check: `lp_events` mint → LPAdded, burn → LPRemoved (5/15/30 m, primary pools only). `collect` = fee withdrawal, excluded.
-- A reading returns **UNRESOLVED** when its inputs are too thin (e.g. Buy Juice needs ≥20 canonical trades in the last 24 h); it never guesses.
-- **Buy Juice caveat:** the doc's numeric constants were calibrated on SOL at 60-trade blocks; per spec the block size is 20 trades, constants unchanged. Interpret Buy Juice levels as directional, not absolute.
+- A reading returns **UNRESOLVED** when its inputs are too thin (e.g. Buy Juice needs enough recent trades); it never guesses.
+- **Buy Juice caveat:** the doc's constants were calibrated on SOL with larger trade blocks; per spec our blocks are smaller and the constants are unchanged. Interpret Buy Juice levels as directional, not absolute.
 - **Flow reality check:** 24 h flow is thin (DOVU ~$111 k / 518 swaps ≈ 0.5 trade per 3 m bin). Trade-count readings (Pace Ignition, Buy Juice, Continuation-UA) are expected to run low or UNRESOLVED most of the time. That is the honest signal on this chain, not a bug.
 
 ## How to stop

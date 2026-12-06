@@ -198,7 +198,8 @@ def wake(price, now):
     obs = price_window(price, now, 40 * 60)
     z = _logprice(obs)
     if len(z) < 2:
-        return {"value": "UNRESOLVED", "reason": "fewer than 2 price obs in 40m"}
+        return {"value": "UNRESOLVED", "reason": "too few price observations yet",
+                "_detail": "fewer than 2 price obs in 40m (have %d)" % len(z)}
     slope = theil_slope(z)  # per second
     if slope is None:
         return {"value": "UNRESOLVED", "reason": "no valid pairs"}
@@ -615,7 +616,8 @@ def short_term_fade(price, now):
         return {"value": "UNRESOLVED", "reason": "no valid slope pairs"}
     if prior_s < 0.010:
         return {"value": round(0.0, 4), "positive": False,
-                "reason": "prior move not eligible (S_prior < 0.010)",
+                "reason": "the earlier move was too small to fade from",
+                "_detail": "prior move not eligible (S_prior %.5f < 0.010)" % prior_s,
                 "S_prior": round(prior_s, 5), "S_now": round(cur_s, 5)}
     if cur_s < 0:
         F = 1.0
@@ -637,7 +639,8 @@ def buy_juice(trades, now, M, L):
     tr = sorted([t for t in trades if t[0] <= now], key=lambda x: x[0])
     tr = tr[-100:]
     if len(tr) < 20:
-        return {"value": "UNRESOLVED", "reason": "<20 canonical trades available"}
+        return {"value": "UNRESOLVED", "reason": "too few trades to measure buying pressure",
+                "_detail": "<20 canonical trades available (have %d)" % len(tr)}
     # build 5 blocks of 20, newest block = block 5 (index 4)
     blocks = []
     for bi in range(4, -1, -1):
@@ -665,7 +668,8 @@ def buy_juice(trades, now, M, L):
         else:
             E.append(min(b["n"] / 20.0, 1.0))
     if sum(E) <= 0:
-        return {"value": "UNRESOLVED", "reason": "all blocks stale (>60m) or empty"}
+        return {"value": "UNRESOLVED", "reason": "no recent trading to measure buying pressure",
+                "_detail": "all blocks stale (>60m) or empty"}
     # direction (whole 100)
     Bt = sum(b["B"] for b in blocks if b)
     St = sum(b["S"] for b in blocks if b)
