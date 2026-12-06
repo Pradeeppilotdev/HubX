@@ -908,3 +908,18 @@ html { scroll-behavior: smooth; }
   .brand-mark svg path { stroke-dashoffset: 0; animation: none; }
   .hx-h, .hx-x { animation: none; }
 }
+
+/* ---- Live agent demo button + log; identity card visible on mobile ---- */
+.demo-run { margin-top: 14px; display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+.demo-btn { border: 0; border-radius: 9px; background: var(--primary); color: var(--primary-foreground); min-height: 38px; padding: 0 16px; font-size: 13px; font-weight: 600; cursor: pointer; transition: opacity .15s; }
+.demo-btn:hover { opacity: .88; }
+.demo-btn:disabled { opacity: .5; cursor: wait; }
+.demo-hint { font-size: 11.5px; color: var(--muted-foreground); }
+.demo-log { margin: 12px 0 0; padding: 12px 14px; background: var(--code-bg); color: var(--code-fg); border: 1px solid var(--glass-border); border-radius: var(--radius); font: 11.5px/1.6 var(--mono); overflow: auto; max-height: 220px; white-space: pre-wrap; }
+.desk-footer a { color: inherit; text-decoration: underline; text-underline-offset: 3px; }
+
+@media (max-width: 920px) {
+  .rail-id { display: block; width: 100%; }
+  .agent-card { padding: 10px 12px; }
+  .agent-id-link { display: inline-flex; gap: 6px; border-top: 0; padding: 4px 12px 4px 0; }
+}
