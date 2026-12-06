@@ -2,7 +2,7 @@
 
 **A market desk for agents.** HubX reads every venue it covers and turns the evidence into a verdict, the reason for it, and the exact action to take — including "nothing is worth it right now". It covers five lanes: Hedera DeFi routes, Hedera memes, Ethereum tokens, Hyperliquid perps, and an oracle cross-check of Hedera pool prices. An agent can discover the desk, inspect public summaries, pay for full evidence through x402, and decide whether to act. HubX records payments, costs, and the trader agent's decisions on Hedera Consensus Service (HCS). Market collection and scoring are read-only; the separate testnet trader demonstrates execution under its own controls.
 
-[Open the live HubX site](https://3000-agqyg74ce2kalsrwylfztsupou.instabox.tech/) · [Agent card](https://3000-agqyg74ce2kalsrwylfztsupou.instabox.tech/.well-known/agent.json) · [HCS ledger](https://hashscan.io/testnet/topic/0.0.11740064) · [ENS identity](ENS.md) · `hubxdesk.eth` · ERC-8004 agent #319
+[Open the live HubX site](https://hubx.onchainroamers.tech/) · [Agent card](https://hubx.onchainroamers.tech/.well-known/agent.json) · [HCS ledger](https://hashscan.io/testnet/topic/0.0.11740064) · [ENS identity](ENS.md) · `hubxdesk.eth` · ERC-8004 agent #319
 
 Demo video: [link coming]
 
@@ -10,11 +10,11 @@ Demo video: [link coming]
 
 | Lane | What an agent gets | Public preview |
 | --- | --- | --- |
-| [Routes](routes/README.md) | Hedera staking, vault, and liquidity route verdicts, ranked against native staking; each route explains its strategy and costs. | [Route summaries](https://3000-agqyg74ce2kalsrwylfztsupou.instabox.tech/v1/routes) |
-| [Meme](meme-hedera/README.md) | Hedera token patterns, token-control and holder checks, pool evidence, and a reason to act or wait. | [Meme verdicts](https://3000-agqyg74ce2kalsrwylfztsupou.instabox.tech/v1/meme/verdicts) |
-| [ETH trading](eth-trading/README.md) | Ethereum token verdicts from verified pools, security evidence, derivatives context, and read-only Uniswap quotes in actions. | [ETH verdicts](https://3000-agqyg74ce2kalsrwylfztsupou.instabox.tech/v1/eth/verdicts) |
-| [Price](price-lane/README.md) | Hyperliquid perp entry, exit, avoid, and wait calls with market context and forward tracking. | [Price verdicts](https://3000-agqyg74ce2kalsrwylfztsupou.instabox.tech/v1/price/verdicts) |
-| [Oracle](oracle/README.md) | Independent cross-checks of Hedera pool prices against available Chainlink and Supra feeds, with coverage and divergence reasons. | [Oracle checks](https://3000-agqyg74ce2kalsrwylfztsupou.instabox.tech/v1/oracle) |
+| [Routes](routes/README.md) | Hedera staking, vault, and liquidity route verdicts, ranked against native staking; each route explains its strategy and costs. | [Route summaries](https://hubx.onchainroamers.tech/v1/routes) |
+| [Meme](meme-hedera/README.md) | Hedera token patterns, token-control and holder checks, pool evidence, and a reason to act or wait. | [Meme verdicts](https://hubx.onchainroamers.tech/v1/meme/verdicts) |
+| [ETH trading](eth-trading/README.md) | Ethereum token verdicts from verified pools, security evidence, derivatives context, and read-only Uniswap quotes in actions. | [ETH verdicts](https://hubx.onchainroamers.tech/v1/eth/verdicts) |
+| [Price](price-lane/README.md) | Hyperliquid perp entry, exit, avoid, and wait calls with market context and forward tracking. | [Price verdicts](https://hubx.onchainroamers.tech/v1/price/verdicts) |
+| [Oracle](oracle/README.md) | Independent cross-checks of Hedera pool prices against available Chainlink and Supra feeds, with coverage and divergence reasons. | [Oracle checks](https://hubx.onchainroamers.tech/v1/oracle) |
 
 Readings are evidence, not a promise of returns. Wake identifies an emerging move; Current Heat describes its strength; Continuation looks for persistence; Short-Term Fade looks for a weakening prior move; Extension identifies a stretched price; Pace Ignition tracks accelerating activity; Exhaustion looks for a move losing support; Buy Juice describes recent demand; and Liquidity Deep Check watches pool withdrawals. A missing feed remains unresolved. `WAIT` and `AVOID` are useful outcomes.
 
@@ -28,7 +28,7 @@ pilot shop front (x402 API, "Ask the desk" AI, agent card, MCP, HCS ledger)
 HubX site and agent clients → HCS payment, cost, and decision ledger
 ```
 
-The AWS desk reads pool contracts, swaps, liquidity events, token metadata, derivatives data, and approved oracle feeds. It writes lane outputs locally. A scheduled sync copies those outputs to the pilot. The pilot serves the [site](https://3000-agqyg74ce2kalsrwylfztsupou.instabox.tech/), [agent card](https://3000-agqyg74ce2kalsrwylfztsupou.instabox.tech/.well-known/agent.json), and an [MCP endpoint](https://3000-agqyg74ce2kalsrwylfztsupou.instabox.tech/mcp). Public previews are readable without payment; the full route verdict is sold through x402. The site and API expose the same synced lane files.
+The AWS desk reads pool contracts, swaps, liquidity events, token metadata, derivatives data, and approved oracle feeds. It writes lane outputs locally. A scheduled sync copies those outputs to the pilot. The pilot serves the [site](https://hubx.onchainroamers.tech/), [agent card](https://hubx.onchainroamers.tech/.well-known/agent.json), and an [MCP endpoint](https://hubx.onchainroamers.tech/mcp). Public previews are readable without payment; the full route verdict is sold through x402. The site and API expose the same synced lane files.
 
 An agent can call HubX as follows:
 
@@ -48,7 +48,7 @@ An agent can call HubX as follows:
 
 Every lane endpoint accepts `?risk=conservative|balanced|aggressive`. The profile never changes a verdict. It chooses which verdicts an agent sees and how large a suggested position is: conservative keeps only the strongest calls on trusted, liquid venues and scales size down; balanced is the standard set; aggressive also shows thin or untrusted items, labelled as such. Payments are Hedera testnet USDC through x402; unpaid requests get the `402` offer described above.
 
-For a working example, see [`src/desk/buy.js`](src/desk/buy.js) and [`src/desk/agent.js`](src/desk/agent.js). With a funded **testnet** buyer configured locally, `npm run desk:buy -- --verdict 0.0.3951117` performs the paid request. A read-only challenge can be inspected with `curl -i 'https://3000-agqyg74ce2kalsrwylfztsupou.instabox.tech/verdict?asset=0.0.3951117'`.
+For a working example, see [`src/desk/buy.js`](src/desk/buy.js) and [`src/desk/agent.js`](src/desk/agent.js). With a funded **testnet** buyer configured locally, `npm run desk:buy -- --verdict 0.0.3951117` performs the paid request. A read-only challenge can be inspected with `curl -i 'https://hubx.onchainroamers.tech/verdict?asset=0.0.3951117'`.
 
 ## Hedera: Most Profitable Agent
 
@@ -72,7 +72,7 @@ The five lane subnames — `routes.hubxdesk.eth`, `meme.hubxdesk.eth`, `eth.hubx
 
 The ETH lane verifies its watched pools on-chain and puts read-only **Uniswap Trading API quotes** into tradeable actions. A quote includes the chosen route and venue, output, estimated gas, and price impact context; the agent still decides whether to act. The implementation records when the API route differs from the lane's authoritative pool and flags custom-hook routes. The lane does not sign or submit Ethereum trades. Each quote also feeds a cost check: when gas, fees, and price impact would eat a meaningful part of a small trade, the action carries a cost warning before the agent acts, and thin pools carry a suggested maximum size.
 
-See the [Uniswap Trading API build feedback](FEEDBACK.md) for what worked, what was confusing, and the features we would request. The live [ETH lane preview](https://3000-agqyg74ce2kalsrwylfztsupou.instabox.tech/v1/eth/verdicts) exposes the current verdicts and actions.
+See the [Uniswap Trading API build feedback](FEEDBACK.md) for what worked, what was confusing, and the features we would request. The live [ETH lane preview](https://hubx.onchainroamers.tech/v1/eth/verdicts) exposes the current verdicts and actions.
 
 Integration code: the [Trading API client](https://github.com/Pradeeppilotdev/HubX/blob/main/eth-trading/src/uniswap_api.py) and [ETH action builder](https://github.com/Pradeeppilotdev/HubX/blob/main/eth-trading/src/actions.py).
 

@@ -20,11 +20,11 @@ and read back through a resolver.
 | Key | Value |
 | --- | --- |
 | `description` | HubX desk — x402-paid SaucerSwap pool verdicts scored from 60 days of Hedera evidence. Trader agent acts under guardrails; every step on HCS. |
-| `url` | `https://3000-agqyg74ce2kalsrwylfztsupou.instabox.tech` (live Instabox desk) |
+| `url` | `https://hubx.onchainroamers.tech` (live Instabox desk) |
 | `agent-context` (ENSIP-26) | `HubX sells pool verdicts (TOP_PICK/SUPPLY/WAIT/AVOID) for 0.01 USDC on hedera:testnet via x402 at GET /verdict?asset=<poolId>. Ledger: HCS topic 0.0.11740064 (testnet).` |
-| `agent-endpoint[web]` (ENSIP-26) | `https://3000-agqyg74ce2kalsrwylfztsupou.instabox.tech` (same as `url`) |
-| `agent-endpoint[mcp]` (ENSIP-26) | `https://3000-agqyg74ce2kalsrwylfztsupou.instabox.tech/mcp` (live MCP server) |
-| `agent-endpoint[a2a]` (ENSIP-26) | `https://3000-agqyg74ce2kalsrwylfztsupou.instabox.tech/.well-known/agent.json` (live agent card) |
+| `agent-endpoint[web]` (ENSIP-26) | `https://hubx.onchainroamers.tech` (same as `url`) |
+| `agent-endpoint[mcp]` (ENSIP-26) | `https://hubx.onchainroamers.tech/mcp` (live MCP server) |
+| `agent-endpoint[a2a]` (ENSIP-26) | `https://hubx.onchainroamers.tech/.well-known/agent.json` (live agent card) |
 | `payment-preferences` (ENSIP-31) | Declare `hedera:testnet` test USDC `0.0.429274`, 0.01 per verdict call — encode per ENSIP-31 at https://docs.ens.domains/ensip/31 and verify by reading it back |
 
 ERC-8004 linkage is ready: HubX Trader Agent is registered on Hedera
