@@ -178,16 +178,20 @@ def layer(c, coins, now, T, seed_db, manifest_path):
     the other 15-min refreshes reuse the stored result (the layer evaluates on the 1h close)."""
     ensure(c)
     Hc = now - now % HOUR
-    if kv_get(c, "deriv_hour") != Hc:
+    new_hour = kv_get(c, "deriv_hour") != Hc
+    # coins that joined the universe after this hour was evaluated (daily universe roll) are evaluated now, not an hour later
+    done = {r[0] for r in c.execute("SELECT coin FROM deriv_layer WHERE ts=?", (Hc,))}
+    todo = list(coins) if new_hour else [n for n in coins if n not in done]
+    if todo:
         t_start = time.time()
         rest = Rest()
-        seed(c, coins, seed_db, now)
+        seed(c, todo, seed_db, now)
         try:
-            syms = symbols(rest, c, now, manifest_path, coins)
+            syms = symbols(rest, c, now, manifest_path, todo)
         except Exception as e:
             log.warning("section 12: exchangeInfo failed (%s); layer inert this hour", e)
             syms = {}
-        for n in coins:
+        for n in todo:
             perp, spot = syms.get(n, (None, None))
             try:
                 if perp:
@@ -218,8 +222,9 @@ def layer(c, coins, now, T, seed_db, manifest_path):
             c.execute(f"DELETE FROM {tbl} WHERE ts<?", (now - KEEP,))
         kv_set(c, "deriv_hour", Hc)
         c.commit()
-        log.info("section 12: hour %s evaluated for %d coins in %.0fs (%d Binance/Deribit calls)",
-                 time.strftime("%H:%M", time.gmtime(Hc / 1000)), len(coins), time.time() - t_start, rest.calls)
+        log.info("section 12: hour %s evaluated for %d coins%s in %.0fs (%d Binance/Deribit calls)",
+                 time.strftime("%H:%M", time.gmtime(Hc / 1000)), len(todo), "" if new_hour else " (joined mid-hour)",
+                 time.time() - t_start, rest.calls)
     out = {}
     for n, code in c.execute("SELECT coin, code FROM deriv_layer WHERE ts=?", (Hc,)):
         out[n] = derivs.decode(code)

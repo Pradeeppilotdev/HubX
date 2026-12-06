@@ -147,11 +147,34 @@ def deriv_suffix(X):
         return ""
     if dv["note"].startswith("derivatives layer inert"):
         return "; derivatives: inert (no Binance perp data)"
-    t = f"; derivatives: {dv['note']}"
-    if dv["size"] < 1 or dv["widen"]:
-        k = dv["stop_mult"]
-        t += f", size x {dv['size'] / (k if dv['widen'] else 1):.2f}" + (f" (stop widened {k}x)" if dv["widen"] else "")
+    return deriv_text(dv["note"], dv["size"], dv["widen"], dv["stop_mult"])
+
+
+def deriv_text(note, size, widen, k):
+    """The derivatives clause of a zone's reason; size is the pre-widening multiplier."""
+    t = f"; derivatives: {note}"
+    if size < 1 or widen:
+        t += f", size x {size / (k if widen else 1):.2f}" + (f" (stop widened {k}x)" if widen else "")
     return t
+
+
+def sync_deriv_text(reason, action, T):
+    """An issued zone plan stays fixed for 24h while the reason is rebuilt every pass: make the reason's derivatives
+    clause describe the issued plan (its size_multiplier), so the text and the size field always agree."""
+    i = reason.find("; derivatives: ")
+    base = reason[:i] if i >= 0 else reason
+    tail = ""
+    if i >= 0:
+        j = reason.find(" [held:", i)
+        tail = reason[j:] if j >= 0 else ""
+    d = (action or {}).get("derivatives")
+    if not d:  # plan issued without a derivatives verdict: no clause, size field is the plan's
+        return base + tail
+    if d["note"].startswith("derivatives layer inert"):
+        return base + "; derivatives: inert (no Binance perp data)" + tail
+    k = T["deriv_size_stop_mult"]
+    pre = d["size_multiplier"] * (k if d["stop_widened"] else 1)
+    return base + deriv_text(d["note"], pre, d["stop_widened"], k) + tail
 
 
 # ------------------------------------------------------------------ decision table (first match wins)
@@ -369,7 +392,11 @@ def publish(coin, X, st, now, T):
     p = st["published"]
     if p["label"] in ZONES and "valid_until_ms" not in p["action"]:
         p["action"]["valid_until_ms"] = p["since"] + 24 * HOUR
+    if p["label"] in ZONES:  # plans issued before the derivatives layer existed were full size
+        p["action"].setdefault("size_multiplier", 1.0)
     shown_reason = p["reason"]
+    if p["label"] in ZONES:
+        shown_reason = sync_deriv_text(shown_reason, p["action"], T)
     if st.get("pending"):
         pen = st["pending"]
         held = "dwell" if now - p["since"] < T["min_dwell_min"] * MIN and pen["count"] >= T["confirm_refreshes"] else "confirmation"
