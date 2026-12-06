@@ -25,7 +25,7 @@ and read back through a resolver.
 | `agent-endpoint[web]` (ENSIP-26) | `https://3000-agqyg74ce2kalsrwylfztsupou.instabox.tech` (same as `url`) |
 | `agent-endpoint[mcp]` (ENSIP-26) | `https://3000-agqyg74ce2kalsrwylfztsupou.instabox.tech/mcp` (live MCP server) |
 | `agent-endpoint[a2a]` (ENSIP-26) | `https://3000-agqyg74ce2kalsrwylfztsupou.instabox.tech/.well-known/agent.json` (live agent card) |
-| `payment-preference` (ENSIP-31) | Declare `hedera:testnet` test USDC `0.0.429274`, 0.01 per verdict call — encode per ENSIP-31 at https://docs.ens.domains/ensip/31 and verify by reading it back |
+| `payment-preferences` (ENSIP-31) | Declare `hedera:testnet` test USDC `0.0.429274`, 0.01 per verdict call — encode per ENSIP-31 at https://docs.ens.domains/ensip/31 and verify by reading it back |
 
 ERC-8004 linkage is ready: HubX Trader Agent is registered on Hedera
 testnet as **agentId 319** in IdentityRegistry
