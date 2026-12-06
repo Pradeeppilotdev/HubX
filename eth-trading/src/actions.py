@@ -85,7 +85,20 @@ def hot_note(conn):
     if hold:
         h = f"~{max(5, int(round(hold / 5.0)) * 5)} min" if hold < 90 else f"~{round(hold / 60.0, 1):g} h"
         base += f"; typical hold {h}"
+    rot = rotation_suggestion()
+    if rot:
+        base += f"; suggested rotation (backtest, net of costs): {rot}"
     return base + "; don't hold past the exit; keep size within the max buy"
+
+
+def rotation_suggestion():
+    """Suggested quick rotation from the one-off rotation test (out/rotation_test.json), only if it was clearly
+    positive after costs; None otherwise."""
+    try:
+        import rotation
+        return rotation.suggestion()
+    except Exception:
+        return None
 
 
 def build(conn, ep, label, reason, r, trust, price_usd, now):

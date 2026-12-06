@@ -149,6 +149,14 @@ The VPS folder isn't a git clone. To commit, copy it into a clone without `.env`
 - **Schedule:** runs every 10 min from signals and rescores only unfinished episodes. `python3 src/trackrecord.py` forces a run (about 10 s on a full day).
 - **Output:** `out/track_record.json` has counts, hit rates and mean/median returns per label and horizon. It contains no thresholds.
 
+### Rotation test (one-off backtest)
+`src/rotation.py` tests quick rotations on every HOT call: exit at the first of take-profit +3/+5/+8%, stop -3/-5% or
+max hold 10/20/30 min (18 combos), at $100 and $500, net of real costs at the time (pool fee incl. v4 live lpFee, price
+impact from archive pool state, GoPlus tax, gas from block fees x median gasUsed of real router swaps). Unscored trades
+keep their reason. Output: `out/rotation_test.json`, `out/ROTATION_TEST.md`. Only if a combo is clearly positive at both
+sizes (rule fixed in advance, see the file) does the HOT action note get "suggested rotation: take +X%, stop -Y%, out
+within Z min". One day of data in a falling market; choosing the best combo is fitting.
+
 ## Budgets (measured 2026-12-05, pot of 144 plus 4 majors)
 
 | Source | Limit we pace to | Measured use | Daily projection |
