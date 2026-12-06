@@ -6,3 +6,4 @@ market-backfill.json
 market-backfill-v2.json
 market-backfill-v2.log
 .hubx-backfill-cache/
+.demo-state.json

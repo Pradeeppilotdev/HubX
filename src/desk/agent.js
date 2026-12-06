@@ -77,6 +77,18 @@ export function priceUsdPerHbarFromSqrt(sqrtPriceX96) {
   return price;
 }
 
+/** True when the Mirror Node shows `tokenId` associated to `accountId`; false if unknown (caller then associates). */
+export async function isTokenAssociated(mirrorBase, accountId, tokenId, fetchImpl = fetch) {
+  try {
+    const response = await fetchImpl(`${mirrorBase}/accounts/${accountId}/tokens?token.id=${tokenId}&limit=1`);
+    if (!response.ok) return false;
+    const body = await response.json();
+    return (body.tokens ?? []).some((entry) => entry.token_id === tokenId);
+  } catch {
+    return false;
+  }
+}
+
 async function poolUsdcRaw(mirrorBase, accountId, fetchImpl = fetch) {
   const response = await fetchImpl(`${mirrorBase}/accounts/${accountId}?transactions=false`);
   if (!response.ok) throw new Error(`Mirror Node account read failed: HTTP ${response.status}`);
@@ -91,13 +103,18 @@ async function poolUsdcRaw(mirrorBase, accountId, fetchImpl = fetch) {
  */
 export async function executeTestnetSwap({
   client, buyerId, hbarAmount, slippageBps = GUARDS.slippageBps,
-  mirrorBase = 'https://testnet.mirrornode.hedera.com/api/v1', fetchImpl = fetch, readBalances = null,
+  mirrorBase = 'https://testnet.mirrornode.hedera.com/api/v1', fetchImpl = fetch, readBalances = null, isAssociated = null,
 }) {
-  try {
-    const associate = new TokenAssociateTransaction().setAccountId(buyerId).setTokenIds([TESTNET_V2.poolUsdcId]);
-    await (await associate.execute(client)).getReceipt(client);
-  } catch (error) {
-    if (error.status?.toString() !== 'TOKEN_ALREADY_ASSOCIATED_TO_ACCOUNT') throw error;
+  // An association attempt is charged (~1 HBAR) even when it fails as
+  // TOKEN_ALREADY_ASSOCIATED, so ask the free Mirror Node first.
+  const associated = await (isAssociated ?? ((accountId) => isTokenAssociated(mirrorBase, accountId, TESTNET_V2.poolUsdcId, fetchImpl)))(buyerId);
+  if (!associated) {
+    try {
+      const associate = new TokenAssociateTransaction().setAccountId(buyerId).setTokenIds([TESTNET_V2.poolUsdcId]);
+      await (await associate.execute(client)).getReceipt(client);
+    } catch (error) {
+      if (error.status?.toString() !== 'TOKEN_ALREADY_ASSOCIATED_TO_ACCOUNT') throw error;
+    }
   }
   const slot0 = await new ContractCallQuery().setContractId(TESTNET_V2.poolId).setGas(100_000).setFunction('slot0').execute(client);
   const bytes = slot0.asBytes();

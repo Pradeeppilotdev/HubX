@@ -18,6 +18,7 @@ import { handleMcp } from './mcp.js';
 import { readHbarUsdComparison } from './oracle.js';
 import { buildInferencePrompt, executeTestnetSwap, parseLlmAction, runAgent } from './agent.js';
 import { buyVerdict } from './buy.js';
+import { loadDemoBudget, saveDemoBudget } from './demo-budget.js';
 import { readFileSync } from 'node:fs';
 import { readFile as readJsonFile } from 'node:fs/promises';
 import { BRIEF_PRICE_ATOMIC, MARKET_PATH, PAYMENT_NETWORK, requireHttpsOrigin, PAYMENT_ASSET, VERDICT_PATH } from './offer.js';
@@ -656,10 +657,12 @@ export function createDeskApp({ paymentServer, payTo, logLedger, topicId, verdic
   // wallet buys a verdict (x402), buys an LLM rationale (Rhizo x402), passes
   // deterministic guardrails and executes a testnet swap — every step booked
   // to HCS by the normal sale/agent paths. Testnet only, rate-limited, and
-  // capped per process so a public button cannot drain the demo wallet.
+  // capped (persisted across restarts) so a public button cannot drain the demo wallet.
   const DEMO_COOLDOWN_MS = 90_000;
   const DEMO_MAX_RUNS = 12;
-  const demoState = { running: false, done: false, error: null, result: null, lines: [], lastRunAt: 0, runCount: 0 };
+  const demoBudgetPath = process.env.HUBX_DEMO_STATE_PATH
+    ?? fileURLToPath(new URL('../../.demo-state.json', import.meta.url));
+  const demoState = { running: false, done: false, error: null, result: null, lines: [], ...loadDemoBudget(demoBudgetPath) };
   const demoStatus = () => ({
     running: demoState.running, done: demoState.done, error: demoState.error,
     result: demoState.result, lines: demoState.lines, runsUsed: demoState.runCount,
@@ -789,7 +792,7 @@ export function createDeskApp({ paymentServer, payTo, logLedger, topicId, verdic
       return response.status(429).json({ error: `Demo cooldown — try again in ${Math.ceil(waitMs / 1000)}s`, status: demoStatus() });
     }
     if (demoState.runCount >= DEMO_MAX_RUNS) {
-      return response.status(429).json({ error: 'Live demo budget for this session is used up — past runs are on the HCS ledger', status: demoStatus() });
+      return response.status(429).json({ error: 'Live demo budget is used up — past runs are on the HCS ledger', status: demoStatus() });
     }
     let buyerKey;
     try { buyerKey = PrivateKey.fromString(process.env.HEDERA_BUYER_KEY); }
@@ -801,6 +804,8 @@ export function createDeskApp({ paymentServer, payTo, logLedger, topicId, verdic
     demoState.lines = [];
     demoState.lastRunAt = Date.now();
     demoState.runCount++;
+    try { saveDemoBudget(demoBudgetPath, demoState); }
+    catch (error) { console.error(`HubX demo budget not saved: ${error.message}`); }
     executeDemoRun({ buyerId, buyerKey })
       .catch((error) => { demoState.error = error.message; console.error(`HubX demo run: ${error.message}`); })
       .finally(() => { demoState.running = false; demoState.done = true; });

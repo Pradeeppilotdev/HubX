@@ -193,3 +193,12 @@ describe('runAgent loop', () => {
     assert.equal(logged[1].details.status, 'REJECTED');
   });
 });
+
+test('isTokenAssociated reads the Mirror Node and treats errors as not associated', async () => {
+  const { isTokenAssociated } = await import('../src/desk/agent.js');
+  const reply = (body, ok = true) => async () => ({ ok, json: async () => body });
+  assert.equal(await isTokenAssociated('m', '0.0.1', '0.0.5', reply({ tokens: [{ token_id: '0.0.5' }] })), true);
+  assert.equal(await isTokenAssociated('m', '0.0.1', '0.0.5', reply({ tokens: [] })), false);
+  assert.equal(await isTokenAssociated('m', '0.0.1', '0.0.5', reply({}, false)), false);
+  assert.equal(await isTokenAssociated('m', '0.0.1', '0.0.5', async () => { throw new Error('down'); }), false);
+});
