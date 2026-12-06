@@ -75,7 +75,17 @@ def _honeypot_is(addr):
         return None
     return {"is_honeypot": "1" if hp["isHoneypot"] else "0", "buy_tax": _num(sim.get("buyTax")) / 100 if _num(sim.get("buyTax")) is not None else None,
             "sell_tax": _num(sim["sellTax"]) / 100, "pair": ((d.get("pair") or {}).get("pair") or {}).get("name"),
-            "flags": [f.get("flag") for f in d.get("flags") or []][:10]}
+            "flags": _flags(d.get("flags"))}
+
+
+def _flags(fs):
+    """honeypot.is flags arrive as objects ({"flag": ...}) or as plain strings, depending on the token."""
+    out = []
+    for f in fs if isinstance(fs, list) else []:
+        v = f.get("flag") if isinstance(f, dict) else f if isinstance(f, str) else None
+        if v:
+            out.append(str(v)[:80])
+    return out[:10]
 
 
 def _num(x):
