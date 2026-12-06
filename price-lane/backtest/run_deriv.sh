@@ -1,5 +1,5 @@
 #!/bin/bash
-# BACKTEST: wait for Codex's Binance download (binance/manifest.json), then ingest, replay with derivatives inputs,
+# BACKTEST: wait for the Binance history download (binance/manifest.json), then ingest, replay with derivatives inputs,
 # render reports, compare with the price-only run, sync the reports. Runs in tmux "price-backtest".
 cd ~/hubx/price-lane/backtest || exit 1
 LOG=logs/deriv.log

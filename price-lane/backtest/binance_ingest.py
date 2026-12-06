@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""BACKTEST: load Codex's Binance history (backtest/binance/, layout and coverage in manifest.json) into data/bn.sqlite.
+"""BACKTEST: load the Binance history download (backtest/binance/, layout and coverage in manifest.json) into data/bn.sqlite.
 
 Layout: binance/<SYMBOL>/{metrics.csv, klines_1h.csv, spot_klines_1h.csv, fundingRate.csv}, binance/deribit/<COIN>_DVOL_1h.csv.
 Coin <-> symbol comes from manifest symbol_map / spot_symbol_map (Hyperliquid names, kPEPE -> 1000PEPEUSDT).
@@ -62,7 +62,7 @@ def main():
     CREATE TABLE bn_s1h(coin TEXT, ts INTEGER, o REAL, h REAL, l REAL, c REAL, v REAL, tbv REAL, qv REAL, tbq REAL,
         PRIMARY KEY(coin, ts)) WITHOUT ROWID;
     -- metrics as known at each 1h bar close T: the latest print whose known_at (label + 5 min) <= T and is <= 10 min old,
-    -- i.e. label in [T - 15 min, T - 5 min] (SPEC section 12)
+    -- i.e. label in [T - 15 min, T - 5 min] 
     CREATE TABLE bn_h1m(coin TEXT, ts INTEGER, oi REAL, ls_g REAL, ls_tp REAL, PRIMARY KEY(coin, ts)) WITHOUT ROWID;
     CREATE TABLE bn_funding(coin TEXT, ts INTEGER, rate REAL, interval_h REAL, PRIMARY KEY(coin, ts)) WITHOUT ROWID;
     CREATE TABLE bn_dvol(coin TEXT, ts INTEGER, o REAL, h REAL, l REAL, c REAL, PRIMARY KEY(coin, ts)) WITHOUT ROWID;

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""BACKTEST: run the section-12 derivatives layer (src/derivs.py, live code) over every hour of the replay period for every
+"""BACKTEST: run the derivatives layer (src/derivs.py, live code) over every hour of the replay period for every
 coin in the backtest universe; store one compact code per (coin, bar-close hour) in data/layer.sqlite.
 Hours start 130 days before the period (z needs 30-90 days of prior slopes) and end 8 days after it (4h exit checkpoints)."""
 import json, os, sqlite3, sys, time

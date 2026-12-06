@@ -1,4 +1,4 @@
-"""Section 12 live feed: Binance USD-M + spot 1h klines, OI / long-short metrics, funding, Deribit DVOL (BTC), into the
+"""Derivatives-layer live feed: Binance USD-M + spot 1h klines, OI / long-short metrics, funding, Deribit DVOL (BTC), into the
 lane's store, and the derivatives-layer verdict per coin at the latest closed 1h bar. Public REST only, stdlib only.
 
 Tables (same shapes the backtest uses): bn_k1h, bn_s1h, bn_h1m, bn_funding, bn_dvol, plus deriv_slopes (slope cache) and
@@ -79,7 +79,7 @@ def seed(c, coins, seed_db, now):
         done.add(n)
     kv_set(c, "deriv_seeded", sorted(done))
     c.commit()
-    log.info("section 12: seeded %d coins from the backtest download", len(todo))
+    log.info("derivatives layer: seeded %d coins from the backtest download", len(todo))
 
 
 def symbols(rest, c, now, manifest_path, coins):
@@ -189,7 +189,7 @@ def layer(c, coins, now, T, seed_db, manifest_path):
         try:
             syms = symbols(rest, c, now, manifest_path, todo)
         except Exception as e:
-            log.warning("section 12: exchangeInfo failed (%s); layer inert this hour", e)
+            log.warning("derivatives layer: exchangeInfo failed (%s); layer inert this hour", e)
             syms = {}
         for n in todo:
             perp, spot = syms.get(n, (None, None))
@@ -204,7 +204,7 @@ def layer(c, coins, now, T, seed_db, manifest_path):
                     _dvol(rest, c, n, now)
                 c.commit()
             except Exception as e:
-                log.warning("section 12: Binance top-up failed for %s: %s", n, e)
+                log.warning("derivatives layer: Binance top-up failed for %s: %s", n, e)
             try:
                 grid_h = T["deriv_window_h"] + T["deriv_cvd_vol_window_h"] + 24  # z window + CVD volume window + slack
                 cache = {ts: json.loads(js) for ts, js in
@@ -217,12 +217,12 @@ def layer(c, coins, now, T, seed_db, manifest_path):
                 c.execute("INSERT OR REPLACE INTO deriv_layer VALUES(?,?,?)", (n, Hc, derivs.encode(res) if res else None))
                 c.commit()
             except Exception as e:
-                log.warning("section 12: layer failed for %s: %s", n, e)
+                log.warning("derivatives layer: layer failed for %s: %s", n, e)
         for tbl in ("bn_k1h", "bn_s1h", "bn_h1m", "bn_funding", "bn_dvol", "deriv_slopes", "deriv_layer"):
             c.execute(f"DELETE FROM {tbl} WHERE ts<?", (now - KEEP,))
         kv_set(c, "deriv_hour", Hc)
         c.commit()
-        log.info("section 12: hour %s evaluated for %d coins%s in %.0fs (%d Binance/Deribit calls)",
+        log.info("derivatives layer: hour %s evaluated for %d coins%s in %.0fs (%d Binance/Deribit calls)",
                  time.strftime("%H:%M", time.gmtime(Hc / 1000)), len(todo), "" if new_hour else " (joined mid-hour)",
                  time.time() - t_start, rest.calls)
     out = {}

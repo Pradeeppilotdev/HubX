@@ -1,4 +1,4 @@
-"""SPEC sections 6 and 8: decision table, hysteresis / confirmation / dwell, action blocks, market summary."""
+"""Decision table, hysteresis / confirmation / dwell, action blocks, market summary."""
 import math
 from datetime import datetime, timezone
 from store import HOUR, MIN
@@ -22,9 +22,9 @@ def usd(x):
     return f"${x:,.0f}"
 
 
-# ------------------------------------------------------------------ trade plan + quality gate (section 8, rev 2)
+# ------------------------------------------------------------------ trade plan + quality gate
 def plan(side, X, T):
-    """Entry zone, invalidation (rev 2: trend line +/- k ATRd or last 4h swing +/- k' ATR4h, whichever is tighter),
+    """Entry zone, invalidation (trend line +/- k ATRd or last 4h swing +/- k' ATR4h, whichever is tighter),
     targets, stop %, reward-to-t1 / risk from entry_mid, and the gate verdict."""
     tl, a, lo20, hi20 = X["tl"], X["atrd"], X["lo20"], X["hi20"]
     a4, sl, sh = X.get("atr4") or 0.0, X.get("swing_lo4"), X.get("swing_hi4")
@@ -51,14 +51,14 @@ def plan(side, X, T):
         risk, reward, reward_t1 = inv - mid_e, mid_e - t2, mid_e - t1
     full = T.get("deriv_layer") == "full"
     atr1h = (X.get("deriv") or {}).get("atr1h") if full else None
-    if atr1h and risk < T["deriv_stop_atr1h"] * atr1h:  # section 12: stop >= 1.0 x ATR(14, 1h), never tighter
+    if atr1h and risk < T["deriv_stop_atr1h"] * atr1h:  # derivatives layer: stop never tighter than the 1h ATR floor
         inv = mid_e - T["deriv_stop_atr1h"] * atr1h if side == "long" else mid_e + T["deriv_stop_atr1h"] * atr1h
         risk = T["deriv_stop_atr1h"] * atr1h
     stop = risk / mid_e
-    rr = reward / risk if risk > 0 else None          # gate (rev 3): reward to t2
+    rr = reward / risk if risk > 0 else None          # gate: reward to t2
     rr_t1 = reward_t1 / risk if risk > 0 else None   # t1 stays the take-50% level; reported only
     t1_move = abs(t1 - mid_e) / mid_e
-    target_ok = (not full) or t1_move >= T["deriv_min_target_pct"] / 100  # section 12: minimum target move or no call
+    target_ok = (not full) or t1_move >= T["deriv_min_target_pct"] / 100  # derivatives layer: minimum target move or no call
     ok = room and rr is not None and rr >= T["min_rr"] and stop <= T["max_stop_pct"] / 100 and target_ok
     # entry that would pass the gate. t2 = E +/- 3 ATRd, so R:R to t2 >= k  <=>  |E - inv| <= 3 ATRd / k;
     # stop <= m  <=>  E <= inv / (1 - m) (long) or E >= inv / (1 + m) (short)
@@ -69,8 +69,8 @@ def plan(side, X, T):
 
 
 def bounce_plan(ref, vlow_bn, px_bn, atr1h_bn, atrd, atr4, hi20, T):
-    """Healthy-bounce long (section 12 addendum): entry at the 1h close, stop below the V low (V low - k x ATR4h, the
-    section-8 swing buffer, never closer than the ATR(14,1h) floor), t1 = 20d high, t2 = entry + 3 ATRd; same gate as
+    """Healthy-bounce long: entry at the 1h close, stop below the V low (V low - k x ATR4h, the
+    swing buffer, never closer than the ATR(14,1h) floor), t1 = 20d high, t2 = entry + 3 ATRd; same gate as
     every zone plus the minimum target move. Binance-priced inputs are scaled to the trading venue's price."""
     sc = ref / px_bn if px_bn else 1.0
     inv = vlow_bn * sc - T["inv_swing_atr4"] * (atr4 or 0.0)
@@ -93,8 +93,8 @@ def bounce_candidate(X, T):
     if not D or D["rules"].get("HB") is not True or D.get("vlow") is None or X.get("atrd") is None:
         return None
     P = bounce_plan(X["mark"], D["vlow"], D.get("px"), D.get("atr1h"), X["atrd"], X.get("atr4"), X["hi20"], T)
-    txt = (f"healthy bounce: {T['deriv_hb_low_days']}d low set in the last {T['deriv_hb_v_days']}d, price rising off it "
-           f"({T['deriv_l_short']}h), OI falling (shorts closing), spot CVD rising")
+    txt = ("healthy bounce: a fresh multi-week low set in the last few days, price rising off it, "
+           "OI falling (shorts closing), spot CVD rising")
     if not P["ok"]:
         return gate_wait("long", P, X, txt, T)
     X["bounce_plan"] = P
@@ -108,9 +108,11 @@ def gate_wait(side, P, X, ctx_txt, T):
     if not P["room"]:
         reason += "; no room between the entry zone and the invalidation"
     if not P["target_ok"]:
-        reason += f"; target t1 only {P['t1_move'] * 100:.1f}% away (needs >= {T['deriv_min_target_pct']}%)"
+        reason += f"; target t1 only {P['t1_move'] * 100:.1f}% away, too close to be worth the risk"
+        _detail(X, f"min target move {T['deriv_min_target_pct']}%")
     verb = "buy at <=" if side == "long" else "sell at >="
-    watch = f"a limit {verb} {px(P['e_need'])} (R:R >= {T['min_rr']} to t2, stop <= {T['max_stop_pct']}% at {px(P['inv'])})"
+    watch = f"a limit {verb} {px(P['e_need'])} (where reward-to-risk and stop size pass the gate; stop at {px(P['inv'])})"
+    _detail(X, f"gate: R:R >= {T['min_rr']} to t2, stop <= {T['max_stop_pct']}%")
     gap = abs(X["mark"] - P["e_need"]) / X["atrd"]
     return "WAIT", reason, False, {"fails": [("price", watch, P["e_need"], gap)], "gate": True,
                                       "gate_stop_pct": round(P["stop"] * 100, 3),
@@ -118,15 +120,15 @@ def gate_wait(side, P, X, ctx_txt, T):
 
 
 def rule_txt(r, T):
-    s, l = T["deriv_l_short"], T["deriv_l_long"]
-    return {"B1": f"price and spot CVD falling ({s}h)", "B2": f"price falling, OI rising, perp CVD falling ({l}h)",
-            "B3": f"price falling, account long/short rising, volume falling ({l}h)",
-            "S1": f"price rising, OI rising, account long/short falling ({l}h)", "S2": f"price and spot CVD rising ({s}h)",
-            "S3": f"BTC price and DVOL rising ({s}h)"}[r]
+    s, l = "short window", "long window"
+    return {"B1": f"price and spot CVD falling ({s})", "B2": f"price falling, OI rising, perp CVD falling ({l})",
+            "B3": f"price falling, account long/short rising, volume falling ({l})",
+            "S1": f"price rising, OI rising, account long/short falling ({l})", "S2": f"price and spot CVD rising ({s})",
+            "S3": f"BTC price and DVOL rising ({s})"}[r]
 
 
 def deriv_gate(side, X, T, ctx_txt):
-    """Section 12: derivatives blocks turn a zone into WAIT; otherwise stash the layer verdict for the action block."""
+    """Derivatives layer: blocks turn a zone into WAIT; otherwise stash the layer verdict for the action block."""
     mode = T.get("deriv_layer", "off")
     if mode == "off":
         return None
@@ -154,7 +156,7 @@ def deriv_text(note, size, widen, k):
     """The derivatives clause of a zone's reason; size is the pre-widening multiplier."""
     t = f"; derivatives: {note}"
     if size < 1 or widen:
-        t += f", size x {size / (k if widen else 1):.2f}" + (f" (stop widened {k}x)" if widen else "")
+        t += f", size x {size / (k if widen else 1):.2f}" + (" (stop widened)" if widen else "")
     return t
 
 
@@ -178,21 +180,27 @@ def sync_deriv_text(reason, action, T):
 
 
 # ------------------------------------------------------------------ decision table (first match wins)
+def _detail(X, text):
+    """Threshold numbers behind a public reason: written to logs/reason_detail.jsonl, never published."""
+    X.setdefault("detail", []).append(text)
+
+
 def candidate(coin, X, pub, T):
     """Returns (label, reason, immediate, extra). `pub` = currently published label (for leave-buffers)."""
     X["deriv_verdict"] = None
     X["bounce_plan"] = None
+    X["detail"] = []
     long_mode = T.get("long_mode", "trend")
     if long_mode == "bounce" and not (X.get("ctx_missing") or X["n_daily"] < T["min_daily_candles"]):
         b = bounce_candidate(X, T)
         if b:
             return b
     if X.get("ctx_missing") or X["n_daily"] < T["min_daily_candles"]:
-        return "NO_DATA", f"not enough history ({X['n_daily']} closed daily candles, need {T['min_daily_candles']})", True, {}
+        return "NO_DATA", f"not enough history yet ({X['n_daily']} closed daily candles)", True, {}
     tr, d, tl, a = X["trend"], X["dist"], X["tl"], X["atrd"]
     tags = X["tags"]
     tag_txt = ("; " + ", ".join(tags)) if tags else ""
-    warm = [] if X["oi_ok"] else ["positioning data warming up"]
+    warm = [] if X["oi_ok"] else ["open-interest change not available yet (less than a day of OI history)"]
     warm_txt = ("; " + warm[0]) if warm else ""
     slope = f"{X['slope'] * 100:+.2f}%/day, tau {X['tau']:+.2f}"
 
@@ -223,7 +231,8 @@ def candidate(coin, X, pub, T):
         elif X["dg_short"]:
             why = "short waits: " + X["dg_short"][0]
         elif not in_band:
-            why = f"short needs a retest of the trend line ({d:+.2f} ATR, zone {T['short_lo']}..{T['short_hi']})"
+            why = f"short needs a retest of the trend line (now {d:+.2f} ATR from it)"
+            _detail(X, f"short zone {T['short_lo']}..{T['short_hi']} ATR")
         else:
             why = f"short waits: 4h still rising (t4 tau {X['t4']:+.2f})"
         # AVOID caused by the squeeze block publishes immediately (safety); plain downtrend AVOID is confirmed
@@ -238,16 +247,18 @@ def candidate(coin, X, pub, T):
         b_lo, b_hi = (T["buy_hold_lo"], T["buy_hold_hi"]) if pub == "BUY_ZONE" else (T["buy_lo"], T["buy_hi"])
         fails = []
         if d > b_hi:
-            fails.append(("price", f"price {d:.2f} ATR above trend line, needs a pullback to <= {px(tl + b_hi * a)} (dist <= {b_hi})",
+            fails.append(("price", f"price {d:.2f} ATR above trend line, needs a pullback to <= {px(tl + b_hi * a)}",
                           tl + b_hi * a, d - b_hi))
         elif d < b_lo:
-            fails.append(("price", f"price {abs(d):.2f} ATR below trend line, needs to reclaim >= {px(tl + b_lo * a)} (dist >= {b_lo})",
+            fails.append(("price", f"price {abs(d):.2f} ATR below trend line, needs to reclaim >= {px(tl + b_lo * a)}",
                           tl + b_lo * a, b_lo - d))
         if X["pull"] < T["pullback_min"]:
             fails.append(("price", f"only {X['pull']:.2f} ATR off the 20d high, needs a pullback to <= {px(X['hi20'] - T['pullback_min'] * a)}",
                           X["hi20"] - T["pullback_min"] * a, T["pullback_min"] - X["pull"]))
         if not X["ok_long"]:
-            fails.append(("timing", f"falling knife on 4h (t4 tau {X['t4']:+.2f}, needs >= {-T['timing_tau']})", None, 1.0))
+            fails.append(("timing", f"falling knife on 4h (t4 tau {X['t4']:+.2f}, still falling too steeply)", None, 1.0))
+            _detail(X, f"4h timing needs t4 tau >= {-T['timing_tau']}")
+        _detail(X, f"buy zone {b_lo}..{b_hi} ATR, pullback >= {T['pullback_min']} ATR")
         for g in X["dg_long"]:
             fails.append(("downgrade", g, None, 1.0))
         if not fails:
@@ -271,11 +282,12 @@ def candidate(coin, X, pub, T):
 
     # 9. RANGE
     need = X["tau_enter"] - abs(X["tau"])
-    return "WAIT", f"no clear trend ({slope}, needs |tau| >= {X['tau_enter']}){tag_txt}", False, \
-        {"fails": [("trend", f"a 30-day trend to form (|tau| >= {X['tau_enter']}, now {abs(X['tau']):.2f})", None, 10 + need * 10)]}
+    _detail(X, f"trend needs |tau| >= {X['tau_enter']}")
+    return "WAIT", f"no clear trend ({slope}): the 30-day trend is not strong enough yet{tag_txt}", False, \
+        {"fails": [("trend", f"a stronger 30-day trend (now |tau| {abs(X['tau']):.2f})", None, 10 + need * 10)]}
 
 
-# ------------------------------------------------------------------ action blocks (section 8)
+# ------------------------------------------------------------------ action blocks
 def zone_action(coin, side, X, now, T):
     book, maj = X["book"], X["maj"]
     P = X["bounce_plan"] if side == "long" and X.get("bounce_plan") else plan(side, X, T)
@@ -344,15 +356,15 @@ def other_action(coin, label, X, extra, T):
     if label == "WARMING_UP" or at is None:
         a["if_holding"] = "no reading yet: keep your own stop"
     elif label == "EXTENDED":
-        a["if_holding"] = f"longs: take partial; trail stop to {px(m - 1.5 * at)} (mark - 1.5 ATRd)"
+        a["if_holding"] = f"longs: take partial; trail stop to {px(m - 1.5 * at)}"
     elif label == "EXTENDED_DOWN":
-        a["if_holding"] = f"shorts: take partial; trail stop to {px(m + 1.5 * at)} (mark + 1.5 ATRd)"
+        a["if_holding"] = f"shorts: take partial; trail stop to {px(m + 1.5 * at)}"
     elif extra.get("why") == "long_block":
-        a["if_holding"] = f"longs: cut or tighten stop to {px(m - 1.0 * at)} (mark - 1 ATRd): flush risk"
+        a["if_holding"] = f"longs: cut or tighten stop to {px(m - 1.0 * at)}: flush risk"
     else:
         sp = plan("short", X, T)["inv"]
-        a["if_holding"] = (f"longs: against the trend, stop at {px(X['lo20'] - 0.25 * at)} (20d low - 0.25 ATRd); "
-                           f"shorts: stop at {px(sp)} (section 8 short invalidation)")
+        a["if_holding"] = (f"longs: against the trend, stop at {px(X['lo20'] - 0.25 * at)} (just under the 20-day low); "
+                           f"shorts: stop at {px(sp)} (the short invalidation)")
     return a
 
 
@@ -400,7 +412,7 @@ def publish(coin, X, st, now, T):
     if st.get("pending"):
         pen = st["pending"]
         held = "dwell" if now - p["since"] < T["min_dwell_min"] * MIN and pen["count"] >= T["confirm_refreshes"] else "confirmation"
-        shown_reason += f" [held: {pen['label']} pending {pen['count']}/{T['confirm_refreshes']}, waiting on {held}]"
+        shown_reason += f" [held: {pen['label']} pending, waiting on {held}]"
     action = p["action"]
     if action:
         action = {k: v for k, v in action.items() if k != "valid_until_ms"}

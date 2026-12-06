@@ -15,7 +15,7 @@ def ci(c):
     return "n/a (too few blocks)" if not c else f"[{c[0] * 100:+.2f}%, {c[1] * 100:+.2f}%]"
 
 
-L = [f"# BACKTEST — price lane historical replay" + ({"_deriv": " (with Binance derivatives)", "_b13": " (live rules + B1-B3 blocks)", "_full": " (full derivatives layer, section 12)"}.get(SUF, "")), "",
+L = [f"# BACKTEST — price lane historical replay" + ({"_deriv": " (with Binance derivatives)", "_b13": " (live rules + B1-B3 blocks)", "_full": " (full derivatives layer)"}.get(SUF, "")), "",
      f"> {r['label']}. Generated {r['generated_at']}. Not part of the live track record (out/track_record.json).", "",
      f"**Period:** {r['period']['start']} to {r['period']['end_exclusive']} (exclusive), {r['period']['eval_days']} daily evaluations "
      f"({r['period']['evaluation']}).  ",
@@ -30,7 +30,7 @@ for lab in ("AVOID", "EXTENDED_DOWN", "EXTENDED", "BUY_ZONE", "SHORT_ZONE", "WAI
         L.append(f"| {lab} | {hz} | {h['days']} | {h['coin_days_labelled']} | {pct(h['mean_fwd_long_return_labelled'])} | "
                  f"{pct(h['mean_fwd_long_return_rest'])} | {pct(h['mean_daily_spread'])} | {ci(h['spread_ci90'])} | "
                  f"{h['share_of_days_labelled_worse'] * 100:.0f}% |")
-L += ["", "## Per-episode scores (SPEC section 9, net of fees and funding)", "",
+L += ["", "## Per-episode scores (net of fees and funding)", "",
       "AVOID/EXTENDED are scored as 'no long', EXTENDED_DOWN as 'no short': net r is minus the net return of the avoided position, "
       "so positive = the call was right after costs.", "",
       "| Verdict | Tier | Hz | n | Hit (net) | Mean r gross | Mean r net | 90% CI | Random entry | Buy & hold | Edge vs random | 90% CI | WIN/LOSS/OPEN | MFE/MAE (ATR) |",

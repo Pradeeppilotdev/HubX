@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""SPEC 4d: forward-only liquidation feed (Binance USD-M public forceOrder stream) -> same SQLite store.
+"""Forward-only liquidation feed (Binance USD-M public forceOrder stream) -> same SQLite store.
 
 Runs as its own small process (tmux "price-liqs"). stdlib-only websocket client.
 Binance pushes at most one liquidation snapshot per symbol per second, so totals are a LOWER BOUND.

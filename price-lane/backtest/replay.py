@@ -5,14 +5,13 @@
 - Evaluated once a day at 00:00 UTC with only data that existed then: closed candles, funding prints <= 00:00.
 - No history exists for OI, premium, liquidations, predictedFundings or the order book: those readings run as
   WARMING_UP / NO_DATA exactly as the live engine treats missing data.
-- Same hysteresis state machine and episode counting; scoring per SPEC section 9 plus fees and funding.
+- Same hysteresis state machine and episode counting; per-episode scoring plus fees and funding.
 Outputs: backtest/out/backtest_report.json, backtest/out/BACKTEST_REPORT.md, backtest/data/bt.sqlite (episodes, scores).
 
 BT_MODE=deriv: same replay, plus Binance USD-M history (backtest/data/bn.sqlite, from binance_ingest.py) fed into the
 live derivatives rules: 15-min Binance OI as the engine's OI snapshots (price/OI matrix, blocks, exhaustion), the last
 settled Binance funding as the cross-venue reference, Binance liquidations where they exist. Coins with no Binance perp
-run price + Hyperliquid funding only. Long/short ratios and CVD are recorded as readings only: the live engine and
-SPEC.md have no rule for them. Outputs go to data/bt_deriv.sqlite and out/*_deriv.*; the price-only run is untouched.
+run price + Hyperliquid funding only. Long/short ratios and CVD are recorded as readings only: the live engine has no rule for them. Outputs go to data/bt_deriv.sqlite and out/*_deriv.*; the price-only run is untouched.
 """
 import bisect, json, math, os, random, sqlite3, statistics, sys, time
 from datetime import datetime, timezone
@@ -32,7 +31,7 @@ HZ = {"24h": DAY, "7d": 7 * DAY}
 MODE = os.environ.get("BT_MODE", "price")
 assert MODE in ("price", "deriv", "b13", "full"), MODE
 SUF = "" if MODE == "price" else "_" + MODE
-LAYER = MODE in ("b13", "full")  # section 12 derivatives layer on top of the live-rules (deriv) run
+LAYER = MODE in ("b13", "full")  # derivatives layer on top of the live-rules (deriv) run
 T["deriv_layer"] = MODE if LAYER else "off"
 import derivs
 
@@ -311,7 +310,7 @@ def main():
     c.commit()
     log(f"replay done: {len(days)} days, {n_ep} episodes, {time.time() - t0:.0f}s")
 
-    # ---- scoring (section 9 + fees + funding)
+    # ---- scoring (fees + funding)
     rows = c.execute("SELECT id, coin, label, tier, published_ms, ref, atrd, t1, inv FROM bt_episodes").fetchall()
     for eid, n, label, tier, pub, ref, atrd, t1, inv in rows:
         if label not in SIDE:
@@ -343,7 +342,7 @@ def main():
                 hh, ll = max(b[2] for b in path), min(b[3] for b in path)
                 mfe, mae = ((hh - ref) / atrd, (ref - ll) / atrd) if s > 0 else ((ref - ll) / atrd, (hh - ref) / atrd)
             rnd, rn, _ = random_baseline(P, label, pub, h)
-            # section 12 exit review: hold to the horizon, or exit at the first closed 4h checkpoint where B1 (longs) /
+            # derivatives-layer exit review: hold to the horizon, or exit at the first closed 4h checkpoint where B1 (longs) /
             # S2 (shorts) fires. Stops/targets are ignored here, exactly as in the plain horizon return.
             r_ck, ck = None, None
             if MODE == "full" and label in TRADES:
@@ -459,7 +458,7 @@ def report(c, per, days, uni, t0):
         "hysteresis_note": "same state machine; with one evaluation a day, 2-refresh confirmation takes 2 days (live: 15 min) and "
                            "the 60-min dwell never binds",
         "costs": {"taker_fee_each_side": FEE, "funding": "hourly prints summed over the hold; longs pay positive funding, shorts receive"},
-        "scoring": "SPEC section 9 per episode; AVOID/EXTENDED scored as 'no long', EXTENDED_DOWN as 'no short' (net r = minus the "
+        "scoring": "per episode; AVOID/EXTENDED scored as 'no long', EXTENDED_DOWN as 'no short' (net r = minus the "
                    "net return of the avoided position); random-entry baseline = same coin, same treatment, every bar in the prior 90 days",
         "episode_counts": cnt, "coin_days_by_label": panel_cnt,
         "headline_underperformance": head,
@@ -479,7 +478,7 @@ def layer_info(c):
                    "GROUP BY 1, 2, 3").fetchall()
     return {"mode": MODE,
             "rules": "B1-B3 blocks on BUY_ZONE only" if MODE == "b13" else
-                     (f"full section 12: BUY/SHORT blocks and confirms, plain zones sized x{T['deriv_size_plain']}, size-only "
+                     (f"full derivatives layer: BUY/SHORT blocks and confirms, plain zones sized x{T['deriv_size_plain']}, size-only "
                       f"readings (stop x{T['deriv_size_stop_mult']}, size / {T['deriv_size_stop_mult']}), stop >= "
                       f"{T['deriv_stop_atr1h']} x ATR(14,1h), t1 >= {T['deriv_min_target_pct']}% or no call, 4h checkpoint "
                       "exit review (scored as a variant)"),
@@ -516,7 +515,7 @@ def deriv_inputs(c):
                 "cross_venue": "last settled Binance funding <= 00:00 (live uses Binance's predicted next rate)",
                 "funding_crowding": "Hyperliquid funding history, as live",
                 "liquidations": "none: Binance publishes no USD-M liquidation history, so the liquidation-flush rule never fires",
-                "long_short_and_cvd": "recorded as readings only: neither the live engine nor SPEC.md has a rule for them, "
+                "long_short_and_cvd": "recorded as readings only: the live engine has no rule for them, "
                                       "so adding one here would be a new, untested rule",
                 "no_binance_perp": "coins without a Binance OI print at 00:00 run price + Hyperliquid funding only",
                 "coin_days_with": {"oi_matrix_ok": share("oi_state NOT IN ('WARMING_UP')"),

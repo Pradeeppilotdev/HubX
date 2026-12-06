@@ -1,5 +1,5 @@
 #!/bin/bash
-# BACKTEST, section 12: REST hole fill -> layer precompute -> step 1 (BUY_ZONE + B1-B3 only) -> full layer -> sync.
+# BACKTEST, derivatives layer: REST hole fill -> layer precompute -> step 1 (BUY_ZONE + B1-B3 only) -> full layer -> sync.
 # Runs in tmux "price-backtest". Log: logs/layer.log (overwritten per run).
 cd ~/hubx/price-lane/backtest || exit 1
 LOG=logs/layer.log

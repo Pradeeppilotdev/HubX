@@ -1,4 +1,4 @@
-"""Derivatives layer (SPEC section 12): CVD, long/short ratios, OI, funding, DVOL trend states on closed 1h bars,
+"""Derivatives layer: CVD, long/short ratios, OI, funding, DVOL trend states on closed 1h bars,
 and the BUY_ZONE / SHORT_ZONE blocks, confirms and size-only readings built from them.
 
 Shared by the live lane (src/run.py) and the backtest replay; both read the same tables:

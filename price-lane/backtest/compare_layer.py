@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""BACKTEST: section-12 derivatives layer vs the price-only and live-rules runs, per coin group (BTC/ETH/SOL vs the rest)
+"""BACKTEST: derivatives layer vs the price-only and live-rules runs, per coin group (BTC/ETH/SOL vs the rest)
 and pooled. Reads the run databases directly. Usage: compare_layer.py step1|full  -> out/BACKTEST_LAYER_<step>.md"""
 import json, os, sqlite3, sys
 
@@ -10,7 +10,7 @@ from replay import block_ci, BT  # same bootstrap as the reports
 STEP = sys.argv[1] if len(sys.argv) > 1 else "full"
 RUNS = [("price-only", "bt.sqlite"), ("live rules", "bt_deriv.sqlite"), ("+B1-B3", "bt_b13.sqlite")]
 if STEP == "full":
-    RUNS.append(("full spec", "bt_full.sqlite"))
+    RUNS.append(("full layer", "bt_full.sqlite"))
 VERDICTS = ("BUY_ZONE",) if STEP == "step1" else ("BUY_ZONE", "SHORT_ZONE", "AVOID", "EXTENDED")
 GROUPS = (("BTC/ETH/SOL", lambda c: c in ("BTC", "ETH", "SOL")), ("rest", lambda c: c not in ("BTC", "ETH", "SOL")),
           ("pooled", lambda c: True))
@@ -50,13 +50,13 @@ def stats(rows, blk):
 
 
 data = {name: load(db) for name, db in RUNS if os.path.exists(os.path.join(HERE, "data", db))}
-L = [f"# BACKTEST — derivatives layer (SPEC section 12), {'step 1: BUY_ZONE with B1-B3 blocks only' if STEP == 'step1' else 'full spec'}",
+L = [f"# BACKTEST — derivatives layer , {'step 1: BUY_ZONE with B1-B3 blocks only' if STEP == 'step1' else 'full layer'}",
      "", "> BACKTEST, historical replay, not the live track record. Same engine and thresholds as live; the layer's rules were "
          "fixed in advance and not tuned here. Net of 0.045% taker each side and funding over the hold. 90% CIs: block "
          "bootstrap by publish day (1-day blocks at 24h, 7-day blocks at 7d). Random = same coin, same treatment, every bar "
          "in the prior 90 days.", "",
      "Runs: price-only (no derivatives inputs), live rules (live engine fed Binance OI + cross-venue funding), "
-     "+B1-B3 (live rules + BUY_ZONE blocks B1-B3)" + (", full spec (all of section 12)" if STEP == "full" else "") + ".", ""]
+     "+B1-B3 (live rules + BUY_ZONE blocks B1-B3)" + (", full layer (the whole derivatives layer)" if STEP == "full" else "") + ".", ""]
 for v in VERDICTS:
     for hz, blk in (("24h", 1), ("7d", 7)):
         L += [f"## {v} {hz}", "",
@@ -72,16 +72,16 @@ for v in VERDICTS:
                 line = (f"| {g} | {name} | {s['n']} | {pct(s['mean'])} | {ci(s['ci'])} | {pct(s['rand'])} | {pct(s['edge'])} | "
                         f"{ci(s['edge_ci'])} | {s['wlo']} |")
                 if STEP == "full":
-                    line += (f" {pct(s['sized'])} | {pct(s['ckpt'])} ({s['ckpt_n']}) |" if name == "full spec" else " | |")
+                    line += (f" {pct(s['sized'])} | {pct(s['ckpt'])} ({s['ckpt_n']}) |" if name == "full layer" else " | |")
                 L.append(line)
         L.append("")
-if STEP == "full" and "full spec" in data:
-    L += ["## Full spec: confirmed vs plain zones (pooled)", "",
+if STEP == "full" and "full layer" in data:
+    L += ["## Full layer: confirmed vs plain zones (pooled)", "",
           "| Verdict | Layer verdict | Hz | n | Mean net | 90% CI | Edge vs random | 90% CI | WIN/LOSS/OPEN |", "|---|---|---|---|---|---|---|---|---|"]
     for v in ("BUY_ZONE", "SHORT_ZONE"):
         for dv in ("confirmed", "plain", "inert"):
             for hz, blk in (("24h", 1), ("7d", 7)):
-                s = stats([r for r in data["full spec"] if r[1] == v and r[3] == hz and r[10] == dv], blk)
+                s = stats([r for r in data["full layer"] if r[1] == v and r[3] == hz and r[10] == dv], blk)
                 if s:
                     L.append(f"| {v} | {dv} | {hz} | {s['n']} | {pct(s['mean'])} | {ci(s['ci'])} | {pct(s['edge'])} | "
                              f"{ci(s['edge_ci'])} | {s['wlo']} |")

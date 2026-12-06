@@ -1,4 +1,4 @@
-"""SPEC sections 3, 4a-4c, 5: readings per coin. Pure computation over the store; no API calls."""
+"""Readings per coin. Pure computation over the store; no API calls."""
 import bisect, math
 from store import HOUR, DAY, closed_bars
 
@@ -134,8 +134,9 @@ def compute(c, coin, ctx, uni_meta, tier, rank, cross, book, st, now, CFG):
         trend = "RANGE"
     st["trend"] = trend
     R["trend"] = {"state": trend, "slope_pct_day": round((math.exp(b) - 1) * 100, 4), "tau": round(tau, 4),
-                  "tau_enter": enter, "tau_stay": stay, "previous": prev, "trend_line_now": tl, "days": len(win)}
+                  "previous": prev, "trend_line_now": tl, "days": len(win)}
     X.update(trend=trend, tau=tau, slope=math.exp(b) - 1, tl=tl, tau_enter=enter)
+    X.setdefault("internal", {}).update(tau_enter=enter, tau_stay=stay)  # thresholds: internal log only
 
     # ---- 3b volatility
     atrd = wilder_atr(d1[-T["atr_seed_days"]:], T["atr_period"])
@@ -190,10 +191,10 @@ def compute(c, coin, ctx, uni_meta, tier, rank, cross, book, st, now, CFG):
     st["crowded_long"], st["crowded_short"] = crowded_l, crowded_s
     R["funding"] = {"status": "OK" if z is not None else "WARMING_UP", "rate_1h": rate, "apr_pct": round(f_apr, 2),
                     "z": round(z, 3) if z is not None else None, "z_raw_no_floor": round(z_raw, 3) if z_raw is not None else None,
-                    "mean_30d": m, "sd_30d": sd, "std_floor": T["funding_std_floor"], "n_obs": len(hist),
-                    "apr_band_long": band_l, "apr_band_short": band_s,
+                    "mean_30d": m, "sd_30d": sd, "n_obs": len(hist),
                     "crowded_long": crowded_l, "crowded_short": crowded_s}
     X.update(z=z, f_apr=f_apr, crowded_l=crowded_l, crowded_s=crowded_s)
+    X.setdefault("internal", {}).update(funding_std_floor=T["funding_std_floor"], apr_band_long=band_l, apr_band_short=band_s)
 
     # cross-venue (predictedFundings)
     others = {}
@@ -249,12 +250,12 @@ def compute(c, coin, ctx, uni_meta, tier, rank, cross, book, st, now, CFG):
         mstate = ("NEW_LONGS" if p_up and o_up else "SHORT_COVERING" if p_up and o_dn else
                   "NEW_SHORTS" if p_dn and o_up else "LONGS_CLOSING" if p_dn and o_dn else "NEUTRAL")
         R["oi_matrix"] = {"status": "OK", "state": mstate, "d_oi_base_24h": round(d_oi, 5), "d_oi_usd_24h": round(d_oi_usd, 5),
-                          "d_px_24h": round(d_px, 5), "oi_threshold": round(oi_th, 5), "oi_threshold_source": src,
-                          "px_threshold": round(px_th, 5), "history_h": round(span_h, 2)}
+                          "d_px_24h": round(d_px, 5), "history_h": round(span_h, 2)}
+        X.setdefault("internal", {}).update(oi_threshold=round(oi_th, 5), oi_threshold_source=src, px_threshold=round(px_th, 5))
         X.update(oi_ok=True, d_px=d_px, d_oi=d_oi, o_up=o_up, p_dn=p_dn, px_flat=abs(d_px) < px_th, mstate=mstate)
     else:
         R["oi_matrix"] = {"status": "WARMING_UP", "state": "WARMING_UP", "history_h": round(span_h, 2),
-                          "note": "needs 24h of own 15-min OI snapshots"}
+                          "note": "needs a full day of this coin's own open-interest snapshots"}
         X.update(oi_ok=False, mstate="WARMING_UP", o_up=False, p_dn=False, px_flat=False)
 
     # ---- 4e blocks and downgrades

@@ -110,7 +110,7 @@ def other_variants():
     """BUY_ZONE from the existing replays (daily, HL prices), same columns."""
     out = {}
     for name, db in (("trend pullback, price-only", "bt.sqlite"), ("trend pullback, live rules", "bt_deriv.sqlite"),
-                     ("trend pullback + B1-B3", "bt_b13.sqlite"), ("trend pullback, full section 12", "bt_full.sqlite")):
+                     ("trend pullback + B1-B3", "bt_b13.sqlite"), ("trend pullback, full derivatives layer", "bt_full.sqlite")):
         p = os.path.join(HERE, "data", db)
         if not os.path.exists(p):
             continue

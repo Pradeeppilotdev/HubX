@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""HubX PRICE LANE: one full pass (SPEC.md sections 1-8, 11). One process, sequential per-coin loop.
+"""HubX PRICE LANE: one full pass . One process, sequential per-coin loop.
 
 Outputs (atomic writes):
   out/verdicts.json      same top-level shape as eth-trading (generated_at, chain, board, count, verdicts[])
@@ -57,7 +57,7 @@ def is_stable(name, ctx):
 
 
 def universe(c, meta, ctxs, cross, now):
-    """Section 1: top-N by dayNtlVlm, refreshed once a day at 00:05 UTC. Delisted, hyperp/pre-launch, stables excluded."""
+    """Universe: top-N by dayNtlVlm, refreshed once a day at 00:05 UTC. Delisted, hyperp/pre-launch, stables excluded."""
     today = datetime.fromtimestamp(now / 1000, timezone.utc)
     live = {u["name"]: i for i, u in enumerate(meta["universe"]) if not u.get("isDelisted")}
     uni = kv_get(c, "universe")
@@ -100,7 +100,7 @@ def tier_of(c, coin, now):
 
 
 def exit_review(n, label, reason, action, st, d, hour):
-    """Section 12: an open zone is re-checked at each closed 4h checkpoint (B1 for longs, S2 for shorts); if it fires the
+    """Derivatives layer: an open zone is re-checked at each closed 4h checkpoint (B1 for longs, S2 for shorts); if it fires the
     exit is flagged for review until the zone ends."""
     pub = st.get("published") or {}
     er = st.get("exit_review")
@@ -136,14 +136,14 @@ def main():
     c.execute("DELETE FROM oi_snapshots WHERE ts<?", (now - CFG["oi_keep_days"] * DAY,))
     c.commit()
 
-    # section 12 derivatives layer: Binance/Deribit top-up + layer verdicts at the latest closed 1h bar (once per hour)
+    # derivatives layer: Binance/Deribit top-up + layer verdicts at the latest closed 1h bar (once per hour)
     dlayer, dl_hour = {}, None
     if T.get("deriv_layer", "off") != "off":
         try:
             dlayer, dl_hour = bnfeed.layer(c, coins, now, T, os.path.join(ROOT, "backtest", "data", "bn.sqlite"),
                                            os.path.join(ROOT, "backtest", "binance", "manifest.json"))
         except Exception:
-            log.exception("section 12: derivatives layer failed this pass; zones run without it (inert)")
+            log.exception("derivatives layer: derivatives layer failed this pass; zones run without it (inert)")
 
     today0 = now - now % DAY
     y0 = int(datetime(datetime.fromtimestamp(now / 1000, timezone.utc).year, 1, 1, tzinfo=timezone.utc).timestamp() * 1000)
@@ -151,7 +151,7 @@ def main():
     verdicts, X_by, lb_rows = [], {}, []
     for rank, n in enumerate(coins, 1):
         ctx = ctxs[live[n]]
-        # ---- data pulls (section 2): cached, topped up
+        # ---- data pulls: cached, topped up
         try:
             last_d = c.execute("SELECT MAX(t) FROM bars WHERE coin=? AND iv='1d'", (n,)).fetchone()[0]
             if last_d is None or (last_d < today0 and after_0005):
@@ -191,7 +191,7 @@ def main():
             log.exception("assess failed for %s", n)
             R, X, extra, hyst = {}, {}, {}, {}
             label, reason, action = "NO_DATA", f"error computing readings ({e})", None
-        # ---- episodes (section 9): one per published verdict change
+        # ---- episodes: one per published verdict change
         pubd = st.get("published")
         if pubd and st.get("episode_since") != pubd["since"]:
             first_ever = st.get("episode_since") is None and pubd["since"] < now
@@ -228,6 +228,12 @@ def main():
     summ = decide.summary(verdicts, X_by, T, ts)
     summ["universe"] = {"date": uni["date"], "size": len(coins), "excluded_from_top": uni.get("excluded_from_top", {}),
                         "retired": uni.get("retired", [])}
+    # threshold numbers behind the public reasons: internal log only (logs/ is never synced or committed)
+    with open(os.path.join(LOGS, "reason_detail.jsonl"), "w") as fh:
+        for v in verdicts:
+            Xv = X_by.get(v["asset"]) or {}
+            fh.write(json.dumps({"ts": ts, "asset": v["asset"], "label": v["label"], "detail": Xv.get("detail", []),
+                                 "thresholds": Xv.get("internal", {})}, default=str) + "\n")
     for v in verdicts:
         v.pop("_extra", None)
     vbytes = write_json(os.path.join(OUT, "verdicts.json"),
