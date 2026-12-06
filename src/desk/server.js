@@ -7,6 +7,7 @@ import { ExactHederaScheme } from '@x402/hedera/exact/server';
 import express from 'express';
 import { HEDERA_ENTITY_ID, makePaymentAudit, readMarketBrief } from './brief.js';
 import { createLedgerLogger, hashScanTransaction } from './ledger.js';
+import { declareDiscoveryExtension } from '@x402/extensions/bazaar';
 import { readPoolSummaries, readPoolVerdict } from './verdict.js';
 import { aggregateBooks, aggregateDaily } from './books.js';
 import { buyX402Resource } from './generic-buy.js';
@@ -40,6 +41,43 @@ const IDEMPOTENCY_EXTENSION = {
   },
 };
 const publicDirectory = fileURLToPath(new URL('./public/', import.meta.url));
+
+// Bazaar discovery metadata (h402 marketplace): safe example inputs buyers
+// test-buy with, plus output examples matching the real response shapes.
+const BAZAAR_VERDICT = declareDiscoveryExtension({
+  method: 'GET',
+  input: { asset: '0.0.3951117' },
+  inputSchema: {
+    properties: { asset: { type: 'string', pattern: '^0\\.0\\.\\d+$' } },
+    required: ['asset'],
+  },
+  output: {
+    example: {
+      type: 'verdict',
+      asset: '0.0.3951117',
+      verdict: 'TOP_PICK',
+      asOf: '2026-12-06T00:00:00.000Z',
+      route: { id: 'lp-0.0.3951117', label: 'TOP_PICK' },
+    },
+  },
+});
+const BAZAAR_ASK = declareDiscoveryExtension({
+  method: 'POST',
+  bodyType: 'json',
+  input: { question: 'Where should I put 1 HBAR conservatively?' },
+  inputSchema: {
+    properties: { question: { type: 'string' } },
+    required: ['question'],
+  },
+  output: {
+    example: {
+      type: 'ask',
+      answer: 'Supply SAUCE/HBAR (TOP_PICK) within your guardrails [lp-0.0.3951117].',
+      citations: ['lp-0.0.3951117'],
+      asOf: '2026-12-06T00:00:00.000Z',
+    },
+  },
+});
 
 function entityId(name, value) {
   if (!value || !HEDERA_ENTITY_ID.test(value)) throw new Error(`Set ${name} to a Hedera ID`);
@@ -172,7 +210,7 @@ export function createDeskApp({ paymentServer, payTo, logLedger, topicId, verdic
       accepts,
       description: 'A HubX verdict for one Hedera liquidity pool',
       mimeType: 'application/json',
-      extensions: IDEMPOTENCY_EXTENSION,
+      extensions: { ...IDEMPOTENCY_EXTENSION, ...BAZAAR_VERDICT },
     },
     'GET /v1/meme/full': {
       accepts,
@@ -195,7 +233,7 @@ export function createDeskApp({ paymentServer, payTo, logLedger, topicId, verdic
       }],
       description: 'Ask HubX a natural-language question; the LLM answers only from existing lane verdicts and cites their ids',
       mimeType: 'application/json',
-      extensions: IDEMPOTENCY_EXTENSION,
+      extensions: { ...IDEMPOTENCY_EXTENSION, ...BAZAAR_ASK },
     },
   });
   if (origin !== undefined) {
@@ -720,6 +758,14 @@ export function createDeskApp({ paymentServer, payTo, logLedger, topicId, verdic
       return response.status(503).json({ error: 'Docs unavailable' });
     }
   });
+  // h402 marketplace ownership challenge: plain text, challenge on its own line.
+  app.get('/.well-known/market-challenge', (_request, response) => {
+    const challenge = process.env.H402_MARKET_CHALLENGE;
+    if (!challenge) return response.status(503).json({ error: 'Market challenge not configured' });
+    response.set('Cache-Control', 'no-store');
+    return response.type('text/plain; charset=utf-8').send(`${challenge}\n`);
+  });
+
   app.get('/.well-known/agent.json', (request, response) => {
     const base = origin ?? `http://${request.headers.host}`;
     response.json({
