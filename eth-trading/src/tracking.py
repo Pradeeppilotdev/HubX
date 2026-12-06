@@ -5,6 +5,7 @@ import logging, time
 from common import CHAIN, STABLES, WBTC, WETH, get_logs, graph, kv_get, kv_set, now_iso, record_error, rpc, SourceError
 from chain import pool_state, quote_usd_now
 import v4
+import readpools
 
 log = logging.getLogger("tracking")
 PAGE = 1000
@@ -252,7 +253,7 @@ def rpc_cycle(conn, eps):
     now = int(time.time())
     curs = {}
     for ep in eps:
-        for kind in KINDS:
+        for kind in (("swap",) if ep.get("aux") else KINDS):     # extra read pools: swaps only
             c = get_cursor(conn, f"{kind}:{ep['epoch_id']}", ep)
             if c["block"] == 0:   # never ingested: estimate start block from timestamp (12s blocks, safety margin)
                 c["block"] = max(0, head - (now - c["block_ts"]) // 12 - 25)
@@ -284,7 +285,9 @@ def rpc_cycle(conn, eps):
         ep_ = by_pool.get(log_pool(l))
         if not ep_ or not topic_ok(ep_["protocol"], fam, kind):
             return False
-        c = curs[(ep_["pool"], kind)]
+        c = curs.get((ep_["pool"], kind))
+        if c is None:
+            return False
         return (int(l["blockNumber"], 16), int(l["logIndex"], 16)) > (c["block"], c["log_index"])
     logs = sorted([l for l in logs if fresh(l)], key=lambda l: (int(l["blockNumber"], 16), int(l["logIndex"], 16)))
     # v4 LP amounts need the pool price at the event: the pool's last swap before it, else slot0 at the prior block
@@ -326,7 +329,9 @@ def rpc_cycle(conn, eps):
             ep = by_pool.get(log_pool(l))
             if not ep or not topic_ok(ep["protocol"], fam, kind):
                 continue
-            cur = curs[(ep["pool"], kind)]
+            cur = curs.get((ep["pool"], kind))
+            if cur is None:
+                continue
             b, li = int(l["blockNumber"], 16), int(l["logIndex"], 16)
             if (b, li) <= (cur["block"], cur["log_index"]):
                 continue
@@ -442,8 +447,15 @@ def run(conn):
         log.warning("no open epochs (pot not built yet)")
         return
     try:
-        n, lo, hi = rpc_cycle(conn, eps)
-        log.info("rpc: %d events, blocks %d-%d, %d pools", n, lo, hi, len(eps))
+        readpools.sync(conn)
+    except Exception as e:
+        record_error(conn, "tracking", "readpools", e)
+    mains = {e["pool"] for e in eps}
+    aux = [a for a in readpools.tracking_eps(conn) if a["pool"] not in mains]
+    try:
+        n, lo, hi = rpc_cycle(conn, eps + aux)
+        log.info("rpc: %d events, blocks %d-%d, %d pools (%d main + %d extra read pools)", n, lo, hi, len(eps) + len(aux),
+                 len(eps), len(aux))
     except Exception as e:
         record_error(conn, "tracking", "rpc", e)
         uni = [e for e in eps if e["protocol"] in ("v2", "v3")]
@@ -460,6 +472,8 @@ def run(conn):
                     for kind in KINDS:
                         open_gap(conn, get_cursor(conn, f"{kind}:{ep['epoch_id']}", ep), "RPC and subgraph both failed",
                                  "rpc+graph")
+        for a in aux:                     # extra read pools have no subgraph fallback: record the hole
+            open_gap(conn, get_cursor(conn, f"swap:{a['epoch_id']}", a), "RPC failed (extra read pool)", "rpc")
         for ep in eps:
             if ep["protocol"] in ("pcs_v3", "v4"):
                 for kind in KINDS:

@@ -16,6 +16,17 @@ utc = lambda t: datetime.fromtimestamp(t, timezone.utc).strftime("%Y-%m-%d %H:%M
 OUT = os.path.join(ROOT, "out")
 
 
+def fail_words(x):
+    """Picker fail reasons in words (the DB keeps the gate values; outputs don't show them)."""
+    x = x.split(":")[0].split(" (")[0]
+    for pre, words in (("txns24<", "too few transactions in 24h"), ("liq<", "liquidity too low"),
+                       ("age ", "pool too new"), ("txns UNRESOLVED", "transactions unreadable"),
+                       ("liquidity UNRESOLVED", "liquidity unreadable")):
+        if x.startswith(pre):
+            return words
+    return x
+
+
 def load(name):
     p = os.path.join(OUT, name)
     return json.load(open(p)) if os.path.exists(p) else None
@@ -80,23 +91,22 @@ if run:
     cnt = Counter()
     for (fr,) in q("SELECT fail_reasons FROM picker_results WHERE run_id=? AND passed=0", run["id"]):
         for x in fr.split("; "):
-            cnt[x.split(":")[0].split(" (")[0]] += 1
+            cnt[fail_words(x)] += 1
     w("| Fail reason | Tokens |")
     w("|---|---|")
     for k, n in cnt.most_common():
         w(f"| {k} | {n} |")
-    w("\nGates (original Petty Larceny Picker): Normal requires authoritative liquidity ≥ $5k, ≥ 100 transactions in 24h, "
-      "a usable price and a valid approved authoritative pool. Fresh requires pool age > 20 min, ≥ 50 transactions and liquidity ≥ $3k. "
-      "No volume floor in either lane. GoPlus security and factory pool-authority checks apply to both. Liquidity is the "
-      "authoritative pool's on-chain reserves. Transactions are 24h Swap events summed over the token's measured approved pools "
-      "(Uniswap counted exactly up to 200 per pool via the subgraph, PancakeSwap via eth_getLogs).\n")
+    w("\nGates (original Petty Larceny Picker): the Normal lane needs enough liquidity in the authoritative pool, enough "
+      "transactions in 24h, a usable price and a valid approved authoritative pool. The Fresh lane needs a pool that isn't "
+      "brand new, with enough transactions and liquidity. Neither lane has a volume floor. GoPlus security and pool-authority "
+      "checks apply to both. Transactions are 24h Swap events summed over the token's measured approved pools.\n")
     if n_pot < 100:
         w(f"> **The pot is below the soft minimum ({n_pot} < 100).** It is reported at its true size, not padded.\n")
     ev = q("SELECT event, count(*) FROM pot_events GROUP BY 1")
     w("Rotation events so far: " + (", ".join(f"{r[0]} {r[1]}" for r in ev) or "none") + ". "
-      "Rules: entrants must beat the weakest removable incumbent by ×1.25 + 0.25 in GMGN score, minimum residence is 2.5h, "
-      "and removal is immediate for honeypot/sell failure, an invalid pool, an unusable price or a liquidity collapse "
-      "(< 25% of entry). Normal removal happens after 3 runs absent from GMGN, 6h without meaningful swaps or 2 liquidity failures.\n")
+      "Rules: an entrant must clearly beat the weakest removable incumbent's GMGN score, and every token stays a minimum time. "
+      "Removal is immediate for a security failure, an invalid pool, an unusable price or a liquidity collapse. Otherwise a "
+      "token leaves after being absent from GMGN for several runs, going quiet for hours, or repeatedly failing liquidity.\n")
 
 # ---------------- verdicts ----------------
 vs = V["verdicts"]
@@ -106,39 +116,58 @@ w("Labels: " + ", ".join(f"**{k}** {n}" for k, n in lab.most_common()) + ".")
 if V.get("board"):
     w(f"\n**Board: {V['board']['label']}.** {V['board']['reason']}.\n")
 order = {"HOT": 0, "HOT_STRETCHED": 1, "COOLING": 2, "COOLED": 3, "WAIT": 4, "NO_DATA": 5, "UNTRUSTED": 6}
-w("\n| Token | Kind | Label | Reason | H (wake) | Cont. | Exh. | Ext. | Fade | Pace | BJ | LD | Perp 1h | Funding |")
-w("|---|---|---|---|---|---|---|---|---|---|---|---|---|---|")
+w("\n| Token | Kind | Label | Reason | Perp 1h | Funding |")
+w("|---|---|---|---|---|---|")
 for v in sorted(vs, key=lambda v: (order.get(v["label"], 9), v["readings"]["lane_kind"]["kind"] != "major")):
     r = v["readings"]
     g = lambda k: (r.get(k) or {}).get("value") if (r.get(k) or {}).get("status") == "OK" else None
     dv = r.get("derivatives") or {}
     sym = v["reason"].split(":")[0]
-    w(f"| {sym} | {r['lane_kind']['kind']} | {v['label']} | {v['reason'].split(': ', 1)[1]} | {f2((r.get('wake') or {}).get('H'))} | "
-      f"{f2(g('continuation'))} | {f2(g('exhaustion'))} | {f2(g('extension'))} | {f2(g('short_term_fade'))} | "
-      f"{f2(g('pace_ignition'))} | {f2(g('buy_juice'))} | {f2(g('liquidity_deep_check'))} | "
+    w(f"| {sym} | {r['lane_kind']['kind']} | {v['label']} | {v['reason'].split(': ', 1)[1]} | "
       f"{(dv.get('1h') or {}).get('state', '—') if dv.get('status') == 'OK' else dv.get('status', '—')} | "
       f"{(dv.get('funding') or {}).get('state', '—') if dv.get('status') == 'OK' else '—'} |")
 w("\nTrust is security (GoPlus) + pool authority (approved factory, or verified v4 PoolId without a custom hook) + pool "
-  "stability (no > 25% net liquidity pull in 24h on the current pool; a main-pool change in the last 24h is UNTRUSTED only "
+  "stability (no large net liquidity pull in 24h on the current pool; a main-pool change in the last 24h is UNTRUSTED only "
   "if the new pool is shallower or unverified, while a move to a deeper verified pool keeps the verdict with a \"Main pool "
-  "moved to a deeper pool\" note). Pool size is not a trust criterion. Stablecoins (known list, or a 30-day price within "
-  "$0.97–$1.03 with daily volatility ≤ 0.5%) are excluded from the pot.\n")
+  "moved to a deeper pool\" note). Pool size is not a trust criterion. Stablecoins (known list, or a price that has held "
+  "its peg for a month) are excluded from the pot.\n")
 thin = [v for v in vs if (v["readings"].get("thin_pool") or {}).get("thin")]
 w(f"### Thin pools ({len(thin)})\n")
-w("Pools under $100k keep their normal verdict and get a warning with the largest buy that keeps estimated price impact "
-  "under 2%. The size comes from on-chain quotes of the pool itself (V2 router, QuoterV2, PancakeSwap QuoterV2, V4Quoter) "
+w("Thin pools keep their normal verdict and get a warning with the largest buy that doesn't move the price much. The size comes from on-chain quotes of the pool itself (V2 router, QuoterV2, PancakeSwap QuoterV2, V4Quoter) "
   "for a ladder from $5 to $20k, measured against a $1 quote so the pool fee cancels out. It's refreshed every 10 minutes.\n")
 if thin:
-    w("| Token | Label | Venue | Pool liquidity | Max buy (< 2% impact) | Basis |")
+    w("| Token | Label | Venue | Pool liquidity | Max buy | Basis |")
     w("|---|---|---|---|---|---|")
     for v in sorted(thin, key=lambda v: v["readings"]["thin_pool"]["liquidity_usd"] or 0):
         tp = v["readings"]["thin_pool"]
         w(f"| {v['reason'].split(':')[0]} | {v['label']} | {v['readings']['pool']['venue']} | {money(tp['liquidity_usd'])} | "
           f"{money(tp['max_buy_usd_2pct']) if tp.get('max_buy_usd_2pct') is not None else 'UNRESOLVED'} | "
           f"{(tp.get('basis') or '—').split(' (')[0]}{' — ' + tp['note'] if tp.get('note') else ''} |")
-w("\nAction: HOT and COOLING tokens would carry a read-only Uniswap API quote ($1,000 USDC → token). **There's no "
-  "`UNISWAP_API_KEY` in the Keychain or in the HQ env files**, so every action is `null` with "
-  "`action_status: \"quote unavailable: no API key\"`.\n")
+# ---------------- actions ----------------
+w("\n## Actions (Uniswap Trading API, read-only)\n")
+acts = [(v, v.get("action")) for v in vs]
+st = Counter((a or {}).get("stance", "null (NO_DATA)") for _, a in acts)
+quoted = [(v, a) for v, a in acts if a and a.get("quote") and a.get("route")]
+errs = Counter(a["quote_error"].split(":")[0] for _, a in acts if a and a.get("quote_error"))
+w("Stances: " + ", ".join(f"**{k}** {n}" for k, n in st.most_common()) + ".")
+unres = [v["reason"].split(":")[0] for v, a in acts if a and a.get("quote") and not a.get("route")]
+if unres:
+    w(f"Max size UNRESOLVED (the API's price and our pool price disagree too much): {', '.join(unres)}.")
+w(f"Quoted: {len(quoted)}; quote errors: " + (", ".join(f"{k} ({n})" for k, n in errs.most_common()) or "none") + ".")
+via = sum(1 for _, a in quoted if a["route"]["uses_main_pool"])
+w(f"The API's $1,000 route goes through our main pool for {via} of {len(quoted)} quoted tokens.\n")
+thinq = [(v, a) for v, a in quoted if a.get("thin_pool")]
+if thinq:
+    w("| Token | Label | Max buy | $100 cost | API route ($1,000) |")
+    w("|---|---|---|---|---|")
+    for v, a in sorted(thinq, key=lambda x: x[1]["max_buy_usd_2pct"] or 0):
+        w(f"| {v['reason'].split(':')[0]} | {v['label']} | {money(a['max_buy_usd_2pct'])} | "
+          f"{a['pre_trade_cost']['usd_100_trade']['total_pct']}% | {a['route']['summary'][:70]} |")
+w("\nTradeable labels (HOT, HOT_STRETCHED, COOLING, WAIT) get $100 and $1,000 quotes (ETH in, or USDC when the main "
+  "pool is quoted in a stablecoin), the largest buy that doesn't move the price much (measured against our main pool's on-chain price, "
+  "net of pool fees and token tax), the API's route compared with our main pool, suggested slippage, steps and a "
+  "pre-trade cost check. HOT, HOT_STRETCHED and COOLING are re-quoted every cycle, WAIT every 30 minutes, and any token "
+  "right after its label changes. COOLED gets no_new_position, UNTRUSTED dont_buy with the failing check, NO_DATA no action.\n")
 
 # ---------------- unresolved ----------------
 w("## Unresolved states\n")
@@ -151,15 +180,14 @@ w("| Reading | Why | Tokens |")
 w("|---|---|---|")
 for (k, why), n in uc.most_common(25):
     w(f"| {k} | {why} | {n} |")
-w("\nUNRESOLVED is never treated as positive or trusted. The 2-minute price observations (`price_obs`) started with this "
-  "deployment, so Wake and Current Heat need 40 minutes of them before they can resolve. The 120m trade packet is "
-  "backfilled 2h from on-chain logs when an epoch opens.\n")
+w("\nUNRESOLVED is never treated as positive or trusted. A newly tracked pool needs a while of price observations before "
+  "the wake-up and heat readings resolve; its trade history is backfilled from on-chain logs when tracking starts.\n")
 
 # ---------------- leaderboards ----------------
 w("## Leaderboards\n")
-for title, key, val in (("Hot now (HOT, ranked by H)", "hot_now", f2), ("Worth buying (HOT/COOLING, no derivatives caution, by Continuation)", "worth_buying", f2)):
+for title, key in (("Hot now (HOT, strongest wake-up first)", "hot_now"), ("Worth buying (HOT/COOLING, no derivatives caution, strongest continuation first)", "worth_buying")):
     rows = LB.get(key) or []
-    w(f"**{title}:** " + (", ".join(f"{e['symbol']} ({val(e['value'])})" for e in rows[:15]) or "empty. Nothing qualifies right now.") + "\n")
+    w(f"**{title}:** " + (", ".join(e["symbol"] for e in rows[:15]) or "empty. Nothing qualifies right now.") + "\n")
 by = (LB.get("best_this_year") or {})
 w("**Best this year**\n")
 w("| # | By 1-year return | 1y | By YTD | YTD |")
@@ -196,17 +224,10 @@ for e in q("SELECT job, source, substr(message,1,150) m, count(*) n, max(ts) las
     w(f"  - {e['last'][:16]} {e['job']}/{e['source']} ×{e['n']}: {e['m']}")
 w("")
 
-w("## Formula interpretation notes\n")
-w("The formulas are implemented as written in Petty_Larceny_Formulas.md. Where the source leaves a detail open, this is the choice made:\n")
-for s in readings.INTERPRETATIONS:
-    w(f"- {s}")
-w("- Verdict precedence: UNTRUSTED > NO_DATA (≥ 5 of 9 readings UNRESOLVED) > COOLED > HOT_STRETCHED > COOLING > HOT. "
-  "Anything else gets **WAIT**, a label from the shared shape, with the reason stated.")
-w("- UNTRUSTED also covers security that isn't PASS (spec: missing security evidence can't become trusted). "
-  "Liquidity pulled = net LP burns minus mints in USD over the last 24h, out of current liquidity plus that amount.")
-w("- Derivatives: direction uses the 1h comparison for the verdict, with 24h also reported. OI history only exists from our own "
-  "5-minute polls (Hyperliquid serves no OI history), so the 24h OI comparison is UNRESOLVED until 24h of polls exist. "
-  "Funding z uses Hyperliquid's hourly `fundingHistory` over 7 days and needs at least 5 days of it.\n")
+w("## Formula notes\n")
+w("The readings follow Petty_Larceny_Formulas.md. Interpretation choices, reading values and gates are kept internal "
+  "(`src/readings.py`, the database and the collector log); this report describes them in words only. Verdict precedence: "
+  "UNTRUSTED > NO_DATA (too many readings unresolved) > COOLED > HOT_STRETCHED > COOLING > HOT > WAIT.\n")
 w(open(os.path.join(ROOT, "src", "REPORT_STATIC.md")).read())
 open(os.path.join(ROOT, "REPORT.md"), "w").write("\n".join(L) + "\n")
 print("wrote REPORT.md")
