@@ -4,8 +4,6 @@
 
 [Open the live HubX site](https://3000-agqyg74ce2kalsrwylfztsupou.instabox.tech/) · [Agent card](https://3000-agqyg74ce2kalsrwylfztsupou.instabox.tech/.well-known/agent.json) · [HCS ledger](https://hashscan.io/testnet/topic/0.0.11740064) · [ENS identity](ENS.md) · `hubxdesk.eth` · ERC-8004 agent #319
 
-The custom domain `hubx.onchainroamers.tech` is being set up; until it serves the desk, the instabox URL above is the live site.
-
 ## The five lanes
 
 | Lane | What an agent gets | Public preview |
