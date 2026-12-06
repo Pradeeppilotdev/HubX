@@ -53,7 +53,7 @@ The [oracle lane](oracle/README.md) checks a pool's own price against independen
 
 [`hubxdesk.eth`](ENS.md) is registered on Sepolia with verified ENSv2 records for the web, MCP, and agent-card endpoints. Its agent-registration record points to HubX's Hedera ERC-8004 identity, **agent #319**; [`agent-registration.json`](agent-registration.json) contains the registration file. The demo client resolves the ENS name before its paid flow when ENS is enabled.
 
-The five lane subnames — `routes.hubxdesk.eth`, `meme.hubxdesk.eth`, `eth.hubxdesk.eth`, `price.hubxdesk.eth`, and `oracle.hubxdesk.eth` — are registered under HubX's own permissioned ENSv2 registry (resolver `0xd09B533A3D2dDB654325FdDe660f687C0566f79B`, deployed for `routes` and reused for the rest). Each resolves its owner address, lane `url`, `agent-endpoint[web]`, and `description` through the Universal Resolver (read-back verified 2026-12-06); payment preferences and agent context stay on the parent name. Status is documented in [`ENS.md`](ENS.md).
+The five lane subnames — `routes.hubxdesk.eth`, `meme.hubxdesk.eth`, `eth.hubxdesk.eth`, `price.hubxdesk.eth`, and `oracle.hubxdesk.eth` — are registered under HubX's own permissioned ENSv2 registry (resolver `0xd09B533A3D2dDB654325FdDe660f687C0566f79B`, deployed for `routes` and reused for the rest). Each resolves its owner address, lane `url`, `agent-endpoint[web]`, `description`, the shared `payment-preferences` (hedera:testnet USDC, 0.01/call), and a lane-tailored `agent-context` through the Universal Resolver (read-back verified 2026-12-06). Status is documented in [`ENS.md`](ENS.md).
 
 ## Uniswap: Trading API integration
 

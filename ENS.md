@@ -65,5 +65,5 @@ testnet as **agentId 319** in IdentityRegistry
 - [x] Records set + verified on-chain (8/8 via Universal Resolver, incl. ENSIP-25 agent-registration → ERC-8004 agentId 319)
 - [x] Name added to README + submission form
 - [x] Permissioned subregistry deployed under `hubxdesk.eth` (ENSv2 manager, 2026-12-06); resolver `0xd09B533A3D2dDB654325FdDe660f687C0566f79B` deployed for `routes.hubxdesk.eth` and reused for the other lanes
-- [x] Lane subnames created + resolving via Universal Resolver (verified 2026-12-06): `routes`, `meme`, `eth`, `price`, `oracle` `.hubxdesk.eth` — each with owner address `0xCE88862b91bbEfAB6AfB0D46abD5050dA5177b44`, lane `url`, `agent-endpoint[web]`, and `description` read back exactly
+- [x] Lane subnames created + resolving via Universal Resolver (verified 2026-12-06): `routes`, `meme`, `eth`, `price`, `oracle` `.hubxdesk.eth` — each with owner address `0xCE88862b91bbEfAB6AfB0D46abD5050dA5177b44`, lane `url`, `agent-endpoint[web]`, `description`, shared `payment-preferences`, and lane-tailored `agent-context` read back exactly
 - [ ] Fleet/EAC delegation (`trader.<name>` record-editing delegated to the trader key) — stretch only, not claimed
