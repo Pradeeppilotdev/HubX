@@ -1,5 +1,6 @@
 """Decision table, hysteresis / confirmation / dwell, action blocks, market summary."""
 import math
+import re
 from datetime import datetime, timezone
 from store import HOUR, MIN
 import derivs
@@ -369,6 +370,32 @@ def other_action(coin, label, X, extra, T):
 
 
 # ------------------------------------------------------------------ hysteresis + publish
+_LEGACY = [  # wording stored by older versions in a still-published verdict -> current public wording
+    (re.compile(r" \(([-+]?[0-9.]+) ATR, zone [-+0-9.]+\.\.[-+0-9.]+\)"), r" (now \1 ATR from it)"),
+    (re.compile(r"positioning data warming up"), "open-interest change not available yet (less than a day of OI history)"),
+    (re.compile(r", needs \|tau\| >= [0-9.]+\)"), "): the 30-day trend is not strong enough yet"),
+    (re.compile(r", needs >= -?[0-9.]+\)"), ", still falling too steeply)"),
+    (re.compile(r" \(dist [<>]= -?[0-9.]+\)"), ""),
+    (re.compile(r" \(R:R >= [0-9.]+ to t2, stop <= [0-9.]+% at "), " (where reward-to-risk and stop size pass the gate; stop at "),
+    (re.compile(r" \(needs >= [0-9.]+%\)"), ", too close to be worth the risk"),
+    (re.compile(r" \(mark [-+] [0-9.]+ ATRd\)"), ""),
+    (re.compile(r"\(20d low - [0-9.]+ ATRd\)"), "(just under the 20-day low)"),
+    (re.compile(r"\(section 8 short invalidation\)"), "(the short invalidation)"),
+    (re.compile(r"stop widened [0-9.]+x"), "stop widened"),
+    (re.compile(r" closed daily candles, need [0-9]+\)"), " closed daily candles)"),
+]
+
+
+def legacy_clean(text, T):
+    if not isinstance(text, str):
+        return text
+    for rx, rep in _LEGACY:
+        text = rx.sub(rep, text)
+    s, l = str(T.get("deriv_l_short")), str(T.get("deriv_l_long"))
+    return re.sub(r"\((\d+)h\)", lambda m: "(short window)" if m.group(1) == s else "(long window)" if m.group(1) == l
+                  else m.group(0), text)
+
+
 def publish(coin, X, st, now, T):
     pub = st.get("published")
     label, reason, immediate, extra = candidate(coin, X, pub["label"] if pub else None, T)
@@ -402,6 +429,9 @@ def publish(coin, X, st, now, T):
         elif cnt >= T["confirm_refreshes"] and dwell_ok:
             st["published"], st["pending"] = fresh(f"confirmed on {cnt} consecutive refreshes"), None
     p = st["published"]
+    p["reason"] = legacy_clean(p["reason"], T)
+    if p.get("action"):
+        p["action"] = {k: legacy_clean(v, T) if isinstance(v, str) else v for k, v in p["action"].items()}
     if p["label"] in ZONES and "valid_until_ms" not in p["action"]:
         p["action"]["valid_until_ms"] = p["since"] + 24 * HOUR
     if p["label"] in ZONES:  # plans issued before the derivatives layer existed were full size
