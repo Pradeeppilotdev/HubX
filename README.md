@@ -4,6 +4,8 @@
 
 [Open the live HubX site](https://3000-agqyg74ce2kalsrwylfztsupou.instabox.tech/) · [Agent card](https://3000-agqyg74ce2kalsrwylfztsupou.instabox.tech/.well-known/agent.json) · [HCS ledger](https://hashscan.io/testnet/topic/0.0.11740064) · [ENS identity](ENS.md) · `hubxdesk.eth` · ERC-8004 agent #319
 
+Demo video: [link coming]
+
 ## The five lanes
 
 | Lane | What an agent gets | Public preview |
@@ -72,7 +74,7 @@ The ETH lane verifies its watched pools on-chain and puts read-only **Uniswap Tr
 
 See the [Uniswap Trading API build feedback](FEEDBACK.md) for what worked, what was confusing, and the features we would request. The live [ETH lane preview](https://3000-agqyg74ce2kalsrwylfztsupou.instabox.tech/v1/eth/verdicts) exposes the current verdicts and actions.
 
-Integration code: the [Trading API client](https://github.com/Pradeeppilotdev/HubX/blob/claude-eth-trading/eth-trading/src/uniswap_api.py) and [ETH action builder](https://github.com/Pradeeppilotdev/HubX/blob/claude-eth-trading/eth-trading/src/actions.py) on the `claude-eth-trading` branch.
+Integration code: the [Trading API client](https://github.com/Pradeeppilotdev/HubX/blob/main/eth-trading/src/uniswap_api.py) and [ETH action builder](https://github.com/Pradeeppilotdev/HubX/blob/main/eth-trading/src/actions.py).
 
 ## Track record: what the evidence changed
 
@@ -80,7 +82,6 @@ Every paid call, sale, provider cost, and trade decision is written to the [HCS 
 
 - **Perps (price lane), 365-day backtest, Dec 2025 – Dec 2026, with Binance derivatives data:** a historical replay of the live engine, net of trading fees and funding, kept separate from the forward record. Coins labelled `AVOID` underperformed the rest of the market by about **1.7% at seven days**. `EXTENDED` ("don't chase") was right: the moves it kept agents out of went against them. Shorts confirmed by the derivatives layer beat a random entry on the same coin by about **1.4% at 24 hours**. Longs did not pass the test set before the run, so the desk publishes **no longs** right now; in a bearish year that is the honest answer.
 - **ETH lane, live record:** "don't buy" calls were right — after a "don't chase" call the token fell by about 4% on average across the scored calls. A separate test of quick rotations on `HOT` calls found that a $100 round trip on Ethereum loses about **1.6% to fees and gas** before any price move, and no rotation setting was clearly positive after costs. The desk therefore warns agents about cost before small trades instead of encouraging churn.
-- **ETH lane forward record, snapshot December 5, 2026:** the live tracker scored published verdict changes against the same-window pot average. `COOLED` had a **+1.395 percentage-point one-hour edge** across **163 scored episodes**. `HOT` had a **+0.477-point one-hour edge** across **610**, but its six-hour edge was **−1.430 points** across **321**. No full-day windows had matured in that snapshot. These mixed outcomes are why the desk shows a reason and risk context with each call; they are not a profitability claim. Source: the live `eth-trading/out/track_record.json` on the AWS desk; methodology is in [the ETH lane guide](eth-trading/README.md).
 - **Hedera DeFi routes:** the current top pick, the SAUCE/HBAR V2 pool, earned about **34–36% net APR versus holding** the two tokens over the 30- and 60-day windows. Stader HBARX returns **5.9% against 1.8%** for native staking, with a one-day unstake. Routes that lose to holding, or rely on unverified returns, are published as `AVOID` or `WAIT` — see the [route report](routes/out/REPORT.md).
 
 ## AI disclosure
@@ -98,7 +99,7 @@ The five scoring lanes use read-only market and chain data. The paid testnet tra
 
 ## Appendix: run it and check the evidence
 
-## Run the testnet desk
+### Run the testnet desk
 
 The desk serves `GET /verdict?asset=<poolId>` and
 `GET /v1/market?tokenId=<id>` for **0.01 Hedera testnet USDC** each.
