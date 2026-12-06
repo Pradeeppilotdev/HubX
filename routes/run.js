@@ -2,13 +2,13 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { parseArgs } from 'node:util';
 import { nativeStakingRate, poolLiquidities, tokenRisks } from './risk.js';
 import { pegReading, STABLECOIN_IDS } from './peg.js';
-import { savedLariReward } from './saved-lari.js';
 import { applyActions, actionSection } from './actions.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
+const root = path.dirname(here);
+const outDir = path.join(here, 'out');
 let BENCHMARK_APR = 3.2; // Spec fallback; replaced by live network/node data when available.
 const STADER_FALLBACK_APR = 6.54; // Research page observation, not a realized rate.
 const XSAUCE_APR = 3.2; // Research trailing 30-day estimate.
@@ -24,8 +24,12 @@ const PENDING = 'PENDING_DATA';
 const UNVERIFIED = 'UNVERIFIED';
 const MANAGED_WIN_MARGIN_PCT = 0.5; // Managed range must beat full range by this much on both windows.
 
-function inputPath(requested) {
-  if (requested !== undefined) {
+function args() {
+  const values = process.argv.slice(2);
+  const i = values.indexOf('--input');
+  if (i >= 0 && !values[i + 1]) throw new Error('--input needs a path');
+  if (i >= 0) {
+    const requested = values[i + 1];
     const local = path.resolve(requested);
     if (fs.existsSync(local)) return local;
     if (!path.isAbsolute(requested) && fs.existsSync(path.join(here, requested))) return path.join(here, requested);
@@ -117,19 +121,19 @@ function rewardForPool(id, liquidityUsd, rewards, prices) {
   }
   const days = (Date.parse(rewards.end) - Date.parse(rewards.start)) / 86400000;
   if (!(liquidityUsd > 0 && days > 0)) return { status: PENDING, aprPct: null, reason: 'Missing liquidity or epoch duration' };
-  return { status: 'LIVE_ESTIMATE', epoch: rewards.epoch, allocations, epochRewardUsd: round(usd), aprPct: round(usd / liquidityUsd * 100 * 365 / days), note: 'Projected current epoch allocation over snapshot TVL; position eligibility and payout unverified' };
+  return { status: 'LIVE_ESTIMATE', epoch: rewards.epoch, allocations, epochRewardUsd: round(usd), aprPct: round(usd / liquidityUsd * 100 * 365 / days), note: 'Projected current epoch allocation over live pool balances valued at backfill snapshot prices; position eligibility and payout unverified' };
 }
 function rewardFromInput(id, liquidityUsd, source) {
   if (!source) return null;
   const rows = Array.isArray(source) ? source : Array.isArray(source.pools) ? source.pools : Array.isArray(source.allocations) ? source.allocations : null;
   const entry = rows?.find(r => r.contractId === id || r.poolContractId === id) ?? source[id];
   if (!entry || typeof entry !== 'object') return null;
-  const apr = finite(entry.aprPct) ?? finite(entry.rewardAprPct);
-  if (apr !== null) return { status: 'INPUT_ESTIMATE', aprPct: round(apr), source: 'Backfill rewards section' };
   const value = finite(entry.allocationUsd) ?? finite(entry.rewardUsd) ?? finite(entry.valueUsd);
   const days = finite(entry.epochDays) ?? finite(source.epochDays);
   if (value !== null && days > 0 && liquidityUsd > 0) return { status: 'INPUT_ESTIMATE', aprPct: round(value / liquidityUsd * 100 * 365 / days), allocationUsd: round(value), epochDays: days, source: 'Backfill rewards section' };
-  return { status: PENDING, aprPct: null, reason: 'Backfill rewards entry lacks APR or allocation value and epoch duration' };
+  if (finite(entry.aprPct) !== null || finite(entry.rewardAprPct) !== null)
+    return { status: PENDING, aprPct: null, reason: 'Backfill APR lacks an allocation value and epoch duration to recompute against live pool TVL' };
+  return { status: PENDING, aprPct: null, reason: 'Backfill rewards entry lacks an allocation value and epoch duration' };
 }
 function swapPrice(event, pool) {
   const a = Math.abs(Number(event.deltaA)) / 10 ** pool.tokenA.decimals;
@@ -197,18 +201,20 @@ function poolWindow(pool, report, days, end, rewards) {
 function poolRoute(pool, data, rewards, prices, end, risks, liquidity) {
   const id = `lp-${pool.contractId}`;
   const asset = `${pool.tokenA.symbol}/${pool.tokenB.symbol}`;
-  const allocation = savedLariReward(pool, data.rewards, prices, now.getTime())
-    ?? rewardFromInput(pool.contractId, pool.liquidityUsd, data.rewards)
-    ?? rewardForPool(pool.contractId, pool.liquidityUsd, rewards, prices);
-  const w30 = poolWindow(pool, data.reports?.last30Days, 30, end, allocation);
-  const w60 = poolWindow(pool, data.reports?.last60Days, 60, end, allocation);
+  // The backfill's liquidityUsd was calculated from SaucerSwap REST amountA/amountB.
+  // Use live Mirror Node pool balances for every TVL denominator; fail closed if unavailable.
+  const liveLiquidityUsd = liquidity?.status === 'LIVE_BALANCES_SNAPSHOT_PRICES' ? finite(liquidity.liquidityUsd) : null;
+  const scoredPool = { ...pool, liquidityUsd: liveLiquidityUsd };
+  const allocation = rewardFromInput(pool.contractId, liveLiquidityUsd, data.rewards) ?? rewardForPool(pool.contractId, liveLiquidityUsd, rewards, prices);
+  const w30 = poolWindow(scoredPool, data.reports?.last30Days, 30, end, allocation);
+  const w60 = poolWindow(scoredPool, data.reports?.last60Days, 60, end, allocation);
   const swaps7 = pool.events.filter(e => e.type === 'swap' && Number(e.timestamp) >= end - 7 * 86400 && Number(e.timestamp) < end);
   const volume7 = swaps7.some(e => finite(e.volumeUsd) === null) ? null : swaps7.reduce((sum, e) => sum + e.volumeUsd, 0);
-  const fee7 = pool.liquidityUsd > 0 && volume7 !== null ? volume7 * pool.feeBps / 10000 * 5 / 6 / pool.liquidityUsd * 100 : null;
+  const fee7 = liveLiquidityUsd > 0 && volume7 !== null ? volume7 * pool.feeBps / 10000 * 5 / 6 / liveLiquidityUsd * 100 : null;
   const fee30Weekly = w30.feeYieldPct === null ? null : w30.feeYieldPct * 7 / 30;
   const trendRatio = fee7 !== null && fee30Weekly > 0 ? fee7 / fee30Weekly : null;
-  const lp24h = flow(pool, pool.events, end - 86400);
-  const lp7d = flow(pool, pool.events, end - 7 * 86400);
+  const lp24h = flow(scoredPool, pool.events, end - 86400);
+  const lp7d = flow(scoredPool, pool.events, end - 7 * 86400);
   const depeg = Object.fromEntries([pool.tokenA, pool.tokenB].filter(t => STABLECOIN_IDS.has(t.id)).map(t => [t.symbol, pegReading(t)]));
   const blockedPeg = Object.entries(depeg).filter(([, r]) => r.status === 'BLOCK');
   const unresolvedPeg = Object.entries(depeg).filter(([, r]) => r.status === 'UNRESOLVED');
@@ -228,8 +234,8 @@ function poolRoute(pool, data, rewards, prices, end, risks, liquidity) {
     w30.managedRange?.recenters > 0 && fullApr !== null && managedApr !== null ? `Full range is the verified choice; managed proxy does not clear the ${MANAGED_WIN_MARGIN_PCT}pp margin on both windows` :
     'Full range is the better verified choice on available data';
   const swapFeesRoundTripPct = round(pool.feeBps / 100); // One pool-tier swap each way, if required.
-  const readings = { status: ['LIVE_ESTIMATE', 'LIVE_ZERO', 'INPUT_ESTIMATE'].includes(allocation.status) ? 'PARTIAL' : PENDING, poolId: pool.contractId, version: pool.version,
-    feeTierPct: round(pool.feeBps / 100), liquidityUsd: round(pool.liquidityUsd), currentLiquidity: liquidity, tokenTrust: trusted === null ? 'UNRESOLVED' : trusted ? 'TRUSTED' : 'UNTRUSTED',
+  const readings = { status: liveLiquidityUsd > 0 && ['LIVE_ESTIMATE', 'LIVE_ZERO', 'INPUT_ESTIMATE'].includes(allocation.status) ? 'PARTIAL' : PENDING, poolId: pool.contractId, version: pool.version,
+    feeTierPct: round(pool.feeBps / 100), liquidityUsd: round(liveLiquidityUsd), backfillLiquidityUsd: round(pool.liquidityUsd), currentLiquidity: liquidity, tokenTrust: trusted === null ? 'UNRESOLVED' : trusted ? 'TRUSTED' : 'UNTRUSTED',
     tokenRisks: { [pool.tokenA.symbol]: risks[pool.tokenA.symbol], [pool.tokenB.symbol]: risks[pool.tokenB.symbol] }, depeg,
     strategy: { selected, reason: strategyReason, fullRangeNetAprPct: fullApr, managedRangeNetProxyAprPct: managedApr },
     reward: allocation, windows: { d30: w30, d60: w60 }, feeTrend: { feeYield7dPct: round(fee7), feeYield30dWeeklyPct: round(fee30Weekly), ratio: round(trendRatio) },
@@ -307,14 +313,12 @@ function report(routes, input, live, stader, risks, native, hasInputRewards) {
     '- [DefiLlama Hedera Stader adapter](https://github.com/DefiLlama/dimension-adapters/blob/master/fees/stader.ts)',
     '- [Bonzo published treasury and reward accounts](https://docs.bonzo.finance/hub/transparency/accounts-and-contracts)',
     '- Local input: the supplied market-backfill JSON; route mechanics and static rates: Hedera_Yield_Routes_Research.md.', '');
-  lines.push('## Method', '', 'LP fees use volume × fee tier × 5/6 ÷ snapshot liquidity. Full-range IL uses the first and last 10 swap-price medians. The V2 managed range starts at ±20%; it recenters when a swap reaches ±16%, charges one pool-tier swap fee on half the position, and earns fees only on observed in-range swaps. Rewards use the current LARI epoch only. No transactions or wallet calls are made.', '');
+  lines.push('## Method', '', 'LP fees and LARI APR use live Mirror Node pool balances valued at backfill snapshot prices as the TVL denominator; the REST-derived backfill liquidity is shown for comparison only. Full-range IL uses the first and last 10 swap-price medians. The V2 managed range starts at ±20%; it recenters when a swap reaches ±16%, charges one pool-tier swap fee on half the position, and earns fees only on observed in-range swaps. Rewards use the current LARI epoch only. No transactions or wallet calls are made.', '');
   return lines.join('\n');
 }
 
 async function main() {
-  const { values } = parseArgs({ options: { input: { type: 'string' }, 'output-dir': { type: 'string' } } });
-  const input = inputPath(values.input);
-  const outDir = values['output-dir'] ? path.resolve(values['output-dir']) : path.join(here, 'out');
+  const input = args();
   const data = JSON.parse(fs.readFileSync(input, 'utf8'));
   if (!Array.isArray(data.pools) || !data.reports?.last30Days || !data.reports?.last60Days) throw new Error('Input lacks pools or 30/60-day reports');
   const end = data.reports.last60Days.toUnixSecondsExclusive;
@@ -366,18 +370,8 @@ async function main() {
   const quoteFailures = await applyActions(routes, actionCtx);
   if (quoteFailures.length) console.log(`Action quote failures (${quoteFailures.length}): ${quoteFailures.map(f => `${f.route} ${f.quote}: ${f.error}`).join(' | ')}`);
   fs.mkdirSync(outDir, { recursive: true });
-  const reportText = report(routes, input, live, stader, risks, native, data.rewards !== undefined) + '\n' + actionSection(routes) + '\n';
-  const temporaryFile = path.join(outDir, `routes.${process.pid}.tmp`);
-  const temporaryReport = path.join(outDir, `REPORT.${process.pid}.tmp`);
-  try {
-    fs.writeFileSync(temporaryFile, JSON.stringify(routes, null, 2) + '\n');
-    fs.renameSync(temporaryFile, path.join(outDir, 'routes.json'));
-    fs.writeFileSync(temporaryReport, reportText);
-    fs.renameSync(temporaryReport, path.join(outDir, 'REPORT.md'));
-  } finally {
-    fs.rmSync(temporaryFile, { force: true });
-    fs.rmSync(temporaryReport, { force: true });
-  }
+  fs.writeFileSync(path.join(outDir, 'routes.json'), JSON.stringify(routes, null, 2) + '\n');
+  fs.writeFileSync(path.join(outDir, 'REPORT.md'), report(routes, input, live, stader, risks, native, data.rewards !== undefined) + '\n' + actionSection(routes) + '\n');
   console.log(`Wrote ${routes.length} routes to ${outDir}`);
 }
 main().catch(e => { console.error(e.message); process.exitCode = 1; });
