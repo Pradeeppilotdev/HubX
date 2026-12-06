@@ -18,7 +18,7 @@ import { handleMcp } from './mcp.js';
 import { readHbarUsdComparison } from './oracle.js';
 import { TESTNET_V2, buildInferencePrompt, executeTestnetSwap, parseLlmAction, runAgent } from './agent.js';
 import { buyVerdict } from './buy.js';
-import { loadDemoBudget, saveDemoBudget } from './demo-budget.js';
+import { loadDemoBudget, nextUtcMidnight, rollDemoDay, saveDemoBudget } from './demo-budget.js';
 import { readFileSync } from 'node:fs';
 import { readFile as readJsonFile } from 'node:fs/promises';
 import { BRIEF_PRICE_ATOMIC, MARKET_PATH, PAYMENT_NETWORK, requireHttpsOrigin, PAYMENT_ASSET, VERDICT_PATH } from './offer.js';
@@ -657,15 +657,37 @@ export function createDeskApp({ paymentServer, payTo, logLedger, topicId, verdic
   // wallet buys a verdict (x402), buys an LLM rationale (Rhizo x402), passes
   // deterministic guardrails and executes a testnet swap — every step booked
   // to HCS by the normal sale/agent paths. Testnet only, rate-limited, and
-  // capped (persisted across restarts) so a public button cannot drain the demo wallet.
+  // capped per UTC day (persisted across restarts) so a public button cannot drain the demo wallet.
   const DEMO_COOLDOWN_MS = 90_000;
-  const DEMO_MAX_RUNS = 12;
+  const DEMO_MAX_RUNS = 15;
   const demoBudgetPath = process.env.HUBX_DEMO_STATE_PATH
     ?? fileURLToPath(new URL('../../.demo-state.json', import.meta.url));
   const demoState = { running: false, done: false, error: null, result: null, lines: [], ...loadDemoBudget(demoBudgetPath) };
   const demoStatus = () => ({
     running: demoState.running, done: demoState.done, error: demoState.error,
     result: demoState.result, lines: demoState.lines, runsUsed: demoState.runCount,
+    runsLimit: DEMO_MAX_RUNS, resetsAt: nextUtcMidnight(Date.now()),
+  });
+  const saveDemoState = () => {
+    try { saveDemoBudget(demoBudgetPath, demoState); }
+    catch (error) { console.error(`HubX demo budget not saved: ${error.message}`); }
+  };
+  const hcsMessageLinks = (sequences) => (sequences ?? [])
+    .filter((sequence) => sequence !== undefined && sequence !== null)
+    .map((sequence) => `${mirrorBase}/topics/${topicId}/messages/${sequence}`);
+  // The last executed trade and guardrail refusal, with links, for visitors
+  // who hit the daily limit.
+  const recordedRun = () => ({
+    executed: demoState.lastExecuted ? {
+      ...demoState.lastExecuted,
+      swapLink: demoState.lastExecuted.swapTransactionId ? hashScanTransaction(demoState.lastExecuted.swapTransactionId) : null,
+      hcsLinks: hcsMessageLinks(demoState.lastExecuted.sequences),
+    } : null,
+    refusal: demoState.lastRefusal ? {
+      ...demoState.lastRefusal,
+      hcsLinks: hcsMessageLinks(demoState.lastRefusal.sequences),
+    } : null,
+    hcsTopic: `https://hashscan.io/testnet/topic/${topicId}`,
   });
 
   async function executeDemoRun({ buyerId, buyerKey }) {
@@ -776,6 +798,20 @@ export function createDeskApp({ paymentServer, payTo, logLedger, topicId, verdic
         blocked: blockedRun ? { pair: blocked.pair, decision: blockedRun.decision } : null,
         sequences: [...pickedRun.ledgerSequences, ...(blockedRun?.ledgerSequences ?? [])],
       };
+      const at = new Date().toISOString();
+      if (pickedRun.swap?.status === 'SUCCESS') {
+        demoState.lastExecuted = {
+          at, pair: pick.pair, verdict: pick.verdict, decision: pickedRun.decision.reason,
+          swapTransactionId: pickedRun.swap.transactionId, sequences: pickedRun.ledgerSequences ?? [],
+        };
+      }
+      if (blockedRun && blockedRun.decision.action === 'reject') {
+        demoState.lastRefusal = {
+          at, pair: blocked.pair, verdict: blocked.verdict, decision: blockedRun.decision.reason,
+          sequences: blockedRun.ledgerSequences ?? [],
+        };
+      }
+      saveDemoState();
       push('Done — Ledger books below now include this run (HCS).');
     } finally {
       buyerClient.close();
@@ -792,12 +828,16 @@ export function createDeskApp({ paymentServer, payTo, logLedger, topicId, verdic
       return response.status(503).json({ error: 'Demo buyer not configured on this desk' });
     }
     if (demoState.running) return response.status(409).json({ error: 'Demo already running', status: demoStatus() });
+    if (rollDemoDay(demoState)) saveDemoState();
+    if (demoState.runCount >= DEMO_MAX_RUNS) {
+      return response.status(429).json({
+        error: 'Demo limit reached for today. It resets at 00:00 UTC. Here is a recorded run.',
+        limitReached: true, resetsAt: nextUtcMidnight(Date.now()), recordedRun: recordedRun(), status: demoStatus(),
+      });
+    }
     const waitMs = DEMO_COOLDOWN_MS - (Date.now() - demoState.lastRunAt);
     if (demoState.lastRunAt && waitMs > 0) {
       return response.status(429).json({ error: `Demo cooldown — try again in ${Math.ceil(waitMs / 1000)}s`, status: demoStatus() });
-    }
-    if (demoState.runCount >= DEMO_MAX_RUNS) {
-      return response.status(429).json({ error: 'Live demo budget is used up — past runs are on the HCS ledger', status: demoStatus() });
     }
     let buyerKey;
     try { buyerKey = PrivateKey.fromString(process.env.HEDERA_BUYER_KEY); }
@@ -809,8 +849,7 @@ export function createDeskApp({ paymentServer, payTo, logLedger, topicId, verdic
     demoState.lines = [];
     demoState.lastRunAt = Date.now();
     demoState.runCount++;
-    try { saveDemoBudget(demoBudgetPath, demoState); }
-    catch (error) { console.error(`HubX demo budget not saved: ${error.message}`); }
+    saveDemoState();
     executeDemoRun({ buyerId, buyerKey })
       .catch((error) => { demoState.error = error.message; console.error(`HubX demo run: ${error.message}`); })
       .finally(() => { demoState.running = false; demoState.done = true; });
@@ -819,6 +858,7 @@ export function createDeskApp({ paymentServer, payTo, logLedger, topicId, verdic
 
   app.get('/demo/status', (_request, response) => {
     response.set('Cache-Control', 'no-store');
+    if (!demoState.running && rollDemoDay(demoState)) saveDemoState();
     return response.json(demoStatus());
   });
 

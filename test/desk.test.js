@@ -437,3 +437,49 @@ test('ledger rejects invalid envelopes before any network request', async () => 
   await assert.rejects(logLedger({ type: 'trade', ts: 'yesterday', details: {} }), /valid timestamp/);
   await assert.rejects(logLedger({ type: 'cost_out', details: { note: 'a'.repeat(1024) } }), /exceeds 1024/);
 });
+
+test('live demo stops at the daily limit and returns the recorded run with links', async (t) => {
+  const directory = await mkdtemp(join(tmpdir(), 'hubx-demolimit-'));
+  t.after(() => rm(directory, { recursive: true, force: true }));
+  const verdictPath = join(directory, 'routes.json');
+  await writeFile(verdictPath, JSON.stringify([]));
+  const statePath = join(directory, 'demo-state.json');
+  await writeFile(statePath, JSON.stringify({
+    day: new Date().toISOString().slice(0, 10), runCount: 15, lastRunAt: 0,
+    lastExecuted: { at: '2026-12-06T10:00:00.000Z', pair: 'SAUCE/HBAR', verdict: 'TOP_PICK', decision: 'verdict_supply', swapTransactionId: '0.0.11740066@1796553284.832609535', sequences: [190, 191] },
+    lastRefusal: { at: '2026-12-06T10:00:01.000Z', pair: 'SAUCE/HBAR', verdict: 'AVOID', decision: 'verdict_avoid', sequences: [192] },
+  }));
+  const saved = { id: process.env.HEDERA_BUYER_ID, key: process.env.HEDERA_BUYER_KEY, path: process.env.HUBX_DEMO_STATE_PATH };
+  process.env.HEDERA_BUYER_ID = '0.0.700';
+  process.env.HEDERA_BUYER_KEY = 'unused-before-limit';
+  process.env.HUBX_DEMO_STATE_PATH = statePath;
+  t.after(() => {
+    for (const [name, value] of [['HEDERA_BUYER_ID', saved.id], ['HEDERA_BUYER_KEY', saved.key], ['HUBX_DEMO_STATE_PATH', saved.path]]) {
+      if (value === undefined) delete process.env[name]; else process.env[name] = value;
+    }
+  });
+  const paymentServer = new x402ResourceServer({
+    async getSupported() {
+      return { kinds: [{ x402Version: 2, scheme: 'exact', network: PAYMENT_NETWORK, extra: offer.extra }], extensions: [], signers: {} };
+    },
+  });
+  paymentServer.register(PAYMENT_NETWORK, new ExactHederaScheme({
+    defaultAssets: { [PAYMENT_NETWORK]: { asset: TESTNET_USDC, decimals: 6 } },
+  }));
+  const app = createDeskApp({ paymentServer, payTo: recipientId, topicId: '0.0.601', verdictPath });
+  const server = app.listen(0, '127.0.0.1');
+  t.after(() => new Promise(resolve => server.close(resolve)));
+  await once(server, 'listening');
+  const { port } = server.address();
+
+  const demo = await fetch(`http://127.0.0.1:${port}/demo/run`, { method: 'POST' });
+  assert.equal(demo.status, 429);
+  const body = await demo.json();
+  assert.equal(body.limitReached, true);
+  assert.match(body.error, /limit reached for today/);
+  assert.match(body.resetsAt, /T00:00:00\.000Z$/);
+  assert.equal(body.status.runsLimit, 15);
+  assert.match(body.recordedRun.executed.swapLink, /hashscan\.io\/testnet\/transaction\/0\.0\.11740066-1796553284-832609535$/);
+  assert.deepEqual(body.recordedRun.executed.hcsLinks.map((link) => link.split('/').at(-1)), ['190', '191']);
+  assert.match(body.recordedRun.refusal.hcsLinks[0], /\/topics\/0\.0\.601\/messages\/192$/);
+});

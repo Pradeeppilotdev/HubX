@@ -1035,6 +1035,29 @@ function renderDemoStatus(status) {
   if (status.error) log.textContent += `\nError: ${status.error}`;
   log.scrollTop = log.scrollHeight;
 }
+function renderRecordedRun(log, data) {
+  const line = (text) => log.append(document.createTextNode(`${text}\n`));
+  const link = (label, href) => {
+    const anchor = document.createElement('a');
+    anchor.href = href; anchor.target = '_blank'; anchor.rel = 'noopener';
+    anchor.textContent = label;
+    log.append(document.createTextNode('  '), anchor, document.createTextNode('\n'));
+  };
+  log.textContent = '';
+  line(data.error);
+  const run = data.recordedRun ?? {};
+  if (run.executed) {
+    line(`\nExecuted: ${run.executed.pair} (${run.executed.verdict}), ${run.executed.at}`);
+    if (run.executed.swapLink) link('Swap on HashScan', run.executed.swapLink);
+    run.executed.hcsLinks.forEach((href, index) => link(`HCS message ${index + 1}`, href));
+  }
+  if (run.refusal) {
+    line(`\nRefused by guardrails: ${run.refusal.pair} (${run.refusal.verdict}), ${run.refusal.at}`);
+    run.refusal.hcsLinks.forEach((href, index) => link(`HCS message ${index + 1}`, href));
+  }
+  if (!run.executed && !run.refusal) line('No recorded run yet. Past runs are on the HCS ledger:');
+  if (run.hcsTopic) link('HCS ledger topic', run.hcsTopic);
+}
 const demoBtn = document.getElementById('demo-run-btn');
 demoBtn?.addEventListener('click', async () => {
   const log = document.getElementById('demo-log');
@@ -1045,8 +1068,9 @@ demoBtn?.addEventListener('click', async () => {
     const response = await fetch('/demo/run', { method: 'POST' });
     const data = await response.json().catch(() => ({}));
     if (data.status) renderDemoStatus(data.status);
+    if (data.limitReached) { renderRecordedRun(log, data); demoBtn.disabled = false; return; }
     if (!response.ok && data.error) log.textContent += `${data.error}\n`;
-    if (response.status === 503 || response.status === 403) { demoBtn.disabled = false; return; }
+    if (response.status !== 202 && response.status !== 409) { demoBtn.disabled = false; return; }
   } catch {
     log.textContent += 'Could not reach the desk server.\n';
     demoBtn.disabled = false;
