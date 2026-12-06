@@ -182,12 +182,12 @@
     </div>
 
     <section class="ask-panel" id="ask" aria-labelledby="ask-heading">
-      <div class="books-head"><h2 id="ask-heading">Ask the desk</h2><span class="ask-price">0.05 USDC · paid x402</span></div>
-      <p class="books-note">A natural-language question, answered only from the live lane verdicts above. The model may cite verdict ids that exist — never invent one — and a deterministic answer covers it when the model is unavailable. Buyers pay via any x402 client; try the request:</p>
+      <div class="books-head"><h2 id="ask-heading">Ask the desk</h2><span class="ask-price">Agent endpoint · 0.05 USDC · x402</span></div>
+      <p class="books-note">For agents: POST a question to <code>/ask</code> with any x402 client. The answer uses only the live lane verdicts above and cites verdict ids that exist; when the model is unavailable the desk answers from its saved verdicts. Build the request here and paste it into your x402 client:</p>
       <div class="ask-composer">
-        <input class="ask-input-field" id="ask-question" type="text" value="Where should I put 1 HBAR conservatively?" aria-label="Question for the desk">
+        <input class="ask-input-field" id="ask-question" type="text" value="Where should I put 1 HBAR conservatively?" aria-label="Question an agent would send">
         <div class="ask-bar">
-          <span class="ask-hint">Cites live verdicts only · deterministic fallback</span>
+          <span class="ask-hint">Paste into any x402 client · cites live verdicts only</span>
           <button id="ask-copy" class="ask-send" type="button">Copy request</button>
         </div>
       </div>

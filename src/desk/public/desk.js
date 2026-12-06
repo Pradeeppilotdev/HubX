@@ -92,7 +92,7 @@ function makePoolButton(pool, offer) {
   const version = document.createElement('span');
   version.className = 'pool-version';
   version.textContent = String(pool.version ?? '').toUpperCase();
-  identity.append(pair, version);
+  identity.append(pair, version, makeRowReason(pool.reason));
   const badge = document.createElement('span');
   badge.className = 'verdict-badge';
   showBadge(badge, pool.verdict);
@@ -476,29 +476,63 @@ function normalizeRows(lane, data) {
     }));
   }
   const items = Array.isArray(data) ? data : (data?.verdicts ?? []);
-  return items.map((verdict) => ({
-    key: verdict.id || verdict.asset,
-    asset: shortAsset(verdict.readings?.symbol || verdict.asset || verdict.id),
-    label: verdict.label || '—',
-    reason: verdict.reason || '—',
-    action: formatAction(verdict.action),
-    raw: verdict,
-  }));
+  return items.map((verdict) => {
+    const parts = splitReason(verdict.reason);
+    return {
+      key: verdict.id || verdict.asset,
+      asset: verdict.readings?.symbol || parts.ticker || shortAsset(verdict.asset || verdict.id),
+      address: /^0x[0-9a-fA-F]{40}$/.test(verdict.asset || '') ? verdict.asset : '',
+      label: verdict.label || '—',
+      reason: parts.short || '—',
+      trust: parts.trust,
+      action: formatAction(verdict.action),
+      raw: verdict,
+    };
+  });
 }
 
+// Lane reasons arrive as "TICKER: text | trust: … | boilerplate". Keep the first part, pull out ticker and trust.
+function splitReason(reason) {
+  const segments = String(reason ?? '').split(' | ').map((s) => s.trim()).filter(Boolean);
+  let first = segments[0] || '';
+  let ticker = '';
+  const match = first.match(/^([A-Za-z0-9$.\-]{1,15}):\s+(.+)$/s);
+  if (match && match[1].toLowerCase() !== 'trust') { ticker = match[1]; first = match[2]; }
+  const trustSeg = segments.find((s) => /^trust:/i.test(s));
+  const trust = trustSeg ? (trustSeg.replace(/^trust:\s*/i, '').match(/^[A-Z_]+/) || [''])[0] : '';
+  return { ticker, short: first, trust };
+}
+
+function makeRowReason(reasonText) {
+  const el = document.createElement('span');
+  el.className = 'row-reason';
+  el.textContent = reasonText || '';
+  el.title = reasonText || '';
+  return el;
+}
+
+const laneInflight = {};
 async function fetchLaneRows(lane) {
-  const response = await fetch(`${LANES[lane].url}?risk=${laneState.risk}`);
-  if (!response.ok) throw new Error(String(response.status));
-  const data = await response.json();
-  laneState.cache[lane] = { data, rows: normalizeRows(lane, data) };
-  laneState.fetchedAt[lane] = Date.now();
-  return laneState.cache[lane];
+  const risk = laneState.risk;
+  const flightKey = `${lane}:${risk}`;
+  if (!laneInflight[flightKey]) {
+    laneInflight[flightKey] = (async () => {
+      const view = lane === 'eth' || lane === 'price' ? '&view=summary' : '';
+      const response = await fetch(`${LANES[lane].url}?risk=${risk}${view}`);
+      if (!response.ok) throw new Error(String(response.status));
+      const data = await response.json();
+      const entry = { data, rows: normalizeRows(lane, data) };
+      if (laneState.risk === risk) { laneState.cache[lane] = entry; laneState.fetchedAt[lane] = Date.now(); }
+      return entry;
+    })().finally(() => { delete laneInflight[flightKey]; });
+  }
+  return laneInflight[flightKey];
 }
 
 function renderLaneList(lane, changedKeys = new Set()) {
   const { rows } = laneState.cache[lane];
   const query = laneState.query;
-  const visible = rows.filter((row) => !query || `${row.asset} ${row.label} ${row.key}`.toLowerCase().includes(query)).slice(0, 80);
+  const visible = rows.filter((row) => !query || `${row.asset} ${row.label} ${row.key} ${row.address || ''}`.toLowerCase().includes(query)).slice(0, 80);
   const nodes = [];
   let lastLabel = null;
   for (const row of visible) {
@@ -514,14 +548,19 @@ function renderLaneList(lane, changedKeys = new Set()) {
     button.className = changedKeys.has(row.key) ? 'lane-item pulse' : 'lane-item';
     button.dataset.key = row.key;
     button.setAttribute('aria-pressed', String(laneState.selected[lane] === row.key));
+    const identity = document.createElement('span');
+    identity.className = 'row-identity';
     const name = document.createElement('span');
     name.className = 'lane-item-asset';
     name.textContent = row.asset;
+    if (row.address) name.title = row.address;
+    identity.append(name, makeRowReason(row.reason));
+    identity.lastChild.textContent = row.reason.split('; ')[0];
     const badge = document.createElement('span');
     badge.className = 'verdict-badge';
     badge.dataset.label = row.label;
     badge.textContent = row.label;
-    button.append(name, badge);
+    button.append(identity, badge);
     button.addEventListener('click', () => selectLaneRow(lane, row.key));
     nodes.push(button);
   }
@@ -542,7 +581,8 @@ function renderLaneDetail(lane, row) {
   const left = document.createElement('div');
   const code = document.createElement('p');
   code.className = 'code';
-  code.textContent = shortAsset(row.raw.id || row.raw.pool_id || row.asset);
+  code.textContent = row.address ? shortAsset(row.address) : shortAsset(row.raw.id || row.raw.pool_id || row.asset);
+  if (row.address) code.title = row.address;
   const title = document.createElement('h2');
   title.textContent = row.asset;
   left.append(code, title);
@@ -557,6 +597,7 @@ function renderLaneDetail(lane, row) {
   el.append(header, reason);
 
   const stats = statsFor(lane, row.raw);
+  if (row.trust && !stats.some(([label]) => label === 'Trust')) stats.push(['Trust', row.trust.charAt(0) + row.trust.slice(1).toLowerCase().replaceAll('_', ' ')]);
   if (stats.length) {
     const tiles = document.createElement('div');
     tiles.className = 'stat-tiles';
@@ -619,37 +660,68 @@ function selectLaneRow(lane, key) {
   renderLaneDetail(lane, row);
 }
 
+function renderLaneScreen(lane) {
+  const { data, rows } = laneState.cache[lane];
+  const banner = byId('lane-banner');
+  const selected = rows.find((row) => row.key === laneState.selected[lane]) || rows[0];
+  if (selected) laneState.selected[lane] = selected.key;
+  renderLaneList(lane);
+  if (selected) renderLaneDetail(lane, selected); else byId('lane-detail').replaceChildren();
+  const qualifies = rows.some((row) => LANES[lane].qualifies.includes(row.label));
+  banner.hidden = qualifies;
+  if (!qualifies) {
+    const closest = rows.filter((row) => row.label === 'WAIT').slice(0, 3);
+    const lead = document.createElement('span');
+    lead.className = 'lane-note-lead';
+    lead.textContent = 'Nothing qualifies right now';
+    const nodes = [lead];
+    if (closest.length) {
+      const sep = document.createElement('span');
+      sep.className = 'lane-note-sep';
+      sep.textContent = 'closest';
+      nodes.push(sep);
+      for (const row of closest) {
+        const chip = document.createElement('button');
+        chip.type = 'button';
+        chip.className = 'lane-note-chip';
+        chip.textContent = row.asset;
+        chip.title = row.reason;
+        chip.addEventListener('click', () => selectLaneRow(lane, row.key));
+        nodes.push(chip);
+      }
+    }
+    banner.replaceChildren(...nodes);
+  }
+  byId('lane-status').textContent = `${rows.length} verdicts · profile: ${laneState.risk}${data?.generated_at ? ` · generated ${data.generated_at}` : ''}`;
+  tickLaneClock();
+}
+
 async function showLaneScreen(lane) {
   laneState.screen = lane;
   byId('screen-routes').hidden = true;
   byId('screen-lane').hidden = false;
   byId('lane-title').textContent = LANES[lane].title;
   byId('lane-sub').textContent = LANES[lane].sub;
-  const banner = byId('lane-banner');
-  banner.hidden = true;
-  byId('lane-status').textContent = 'Loading lane…';
-  try {
-    const { data, rows } = await fetchLaneRows(lane);
-    renderLaneList(lane);
-    const selected = rows.find((row) => row.key === laneState.selected[lane]) || rows[0];
-    if (selected) {
-      laneState.selected[lane] = selected.key;
-      renderLaneList(lane);
-      renderLaneDetail(lane, selected);
-    }
-    const qualifies = rows.some((row) => LANES[lane].qualifies.includes(row.label));
-    if (!qualifies) {
-      const closest = rows.filter((row) => row.label === 'WAIT').slice(0, 3);
-      banner.hidden = false;
-      banner.textContent = closest.length
-        ? `NOTHING_QUALIFIES on the ${lane} lane right now. Closest WAITs: ${closest.map((row) => `${row.asset} — ${row.reason}`).join(' · ')}`
-        : `NOTHING_QUALIFIES on the ${lane} lane right now.`;
-    }
-    byId('lane-status').textContent = `${rows.length} verdicts · profile: ${laneState.risk}${data?.generated_at ? ` · generated ${data.generated_at}` : ''}`;
-    tickLaneClock();
-  } catch {
-    byId('lane-status').textContent = 'Lane unavailable right now (file not synced yet).';
+  if (laneState.cache[lane]) {
+    renderLaneScreen(lane);
+  } else {
+    // Never leave the previous lane's rows on screen while this one loads.
+    byId('lane-banner').hidden = true;
+    byId('lane-list').replaceChildren();
     byId('lane-detail').replaceChildren();
+    byId('lane-status').textContent = 'Loading lane…';
+    byId('lane-updated').textContent = '';
+  }
+  try {
+    await fetchLaneRows(lane);
+    if (laneState.screen !== lane) return; // user switched lanes while this was loading
+    renderLaneScreen(lane);
+  } catch {
+    if (laneState.screen !== lane) return;
+    if (!laneState.cache[lane]) {
+      byId('lane-status').textContent = 'Lane unavailable right now (file not synced yet).';
+      byId('lane-detail').replaceChildren();
+    }
   }
 }
 
@@ -657,6 +729,25 @@ function showRoutesScreen() {
   laneState.screen = 'routes';
   byId('screen-routes').hidden = false;
   byId('screen-lane').hidden = true;
+}
+
+// Every route: groups fold open/closed (Top pick starts open); cards tilt toward the pointer.
+const routeGroupsOpen = new Set(['TOP_PICK']);
+const reduceMotion = typeof window.matchMedia === 'function' && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+function addRouteTilt(card) {
+  if (reduceMotion) return;
+  card.addEventListener('pointermove', (event) => {
+    if (event.pointerType !== 'mouse') return;
+    const box = card.getBoundingClientRect();
+    const x = (event.clientX - box.left) / box.width - 0.5;
+    const y = (event.clientY - box.top) / box.height - 0.5;
+    card.style.setProperty('--ry', `${(x * 7).toFixed(2)}deg`);
+    card.style.setProperty('--rx', `${(-y * 7).toFixed(2)}deg`);
+  });
+  card.addEventListener('pointerleave', () => {
+    card.style.setProperty('--ry', '0deg');
+    card.style.setProperty('--rx', '0deg');
+  });
 }
 
 async function loadAllRoutes() {
@@ -691,23 +782,50 @@ async function loadAllRoutes() {
       section.dataset.label = label;
       const head = document.createElement('header');
       head.className = 'route-group-head';
+      head.tabIndex = 0;
+      head.setAttribute('role', 'button');
       const heading = document.createElement('h3');
       heading.textContent = VERDICT_LABELS[label] || label;
       const count = document.createElement('span');
       count.className = 'route-group-count';
       const n = grouped.get(label).length;
       count.textContent = `${n} route${n === 1 ? '' : 's'}`;
+      const peek = document.createElement('span');
+      peek.className = 'route-peek';
+      peek.setAttribute('aria-hidden', 'true');
+      peek.replaceChildren(...grouped.get(label).map((route) => {
+        const chip = document.createElement('span');
+        chip.textContent = route.asset;
+        return chip;
+      }));
       const line = document.createElement('span');
       line.className = 'route-group-line';
-      head.append(heading, count, line);
+      const chevron = document.createElement('span');
+      chevron.className = 'route-chevron';
+      chevron.setAttribute('aria-hidden', 'true');
+      chevron.textContent = '▾';
+      head.append(heading, count, peek, line, chevron);
+      const setOpen = (open) => {
+        section.dataset.open = String(open);
+        head.setAttribute('aria-expanded', String(open));
+        head.title = open ? 'Tap to fold up' : 'Tap to open';
+        if (open) routeGroupsOpen.add(label); else routeGroupsOpen.delete(label);
+      };
+      setOpen(routeGroupsOpen.has(label));
+      head.addEventListener('click', () => setOpen(section.dataset.open !== 'true'));
+      head.addEventListener('keydown', (event) => { if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); setOpen(section.dataset.open !== 'true'); } });
+      const fold = document.createElement('div');
+      fold.className = 'route-fold';
       const grid = document.createElement('div');
       grid.className = 'route-cards';
-      grid.replaceChildren(...grouped.get(label).map((route) => {
+      grid.replaceChildren(...grouped.get(label).map((route, index) => {
         const venue = venueForRoute(route);
         const pool = route.poolId ? currentPools.find((entry) => entry.poolId === route.poolId) : null;
         const card = document.createElement('article');
         card.className = 'route-card';
         card.tabIndex = 0;
+        card.style.setProperty('--i', String(index));
+        addRouteTilt(card);
         const open = () => {
           if (pool && currentOffer) {
             showPool(pool, currentOffer);
@@ -752,7 +870,8 @@ async function loadAllRoutes() {
         card.append(top, badge, reason, foot);
         return card;
       }));
-      section.append(head, grid);
+      fold.append(grid);
+      section.append(head, fold);
       return section;
     }));
   } catch {
@@ -800,6 +919,7 @@ setInterval(async () => {
   const before = new Map((laneState.cache[lane]?.rows ?? []).map((row) => [row.key, row.label]));
   try {
     const { rows } = await fetchLaneRows(lane);
+    if (laneState.screen !== lane) return;
     const changed = new Set(rows.filter((row) => before.has(row.key) && before.get(row.key) !== row.label).map((row) => row.key));
     renderLaneList(lane, changed);
     const selected = rows.find((row) => row.key === laneState.selected[lane]);

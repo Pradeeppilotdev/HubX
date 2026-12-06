@@ -1,3 +1,4 @@
+import { gzipSync } from 'node:zlib';
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { AccountInfoQuery, Client, PrivateKey } from '@hiero-ledger/sdk';
@@ -256,11 +257,38 @@ export function createDeskApp({ paymentServer, payTo, logLedger, topicId, verdic
     if (Array.isArray(data)) return { count: filtered.rows.length, verdicts: filtered.rows.slice(0, 50), profile: filtered.profile, sizeScale: filtered.sizeScale };
     return { ...data, verdicts: filtered.rows, profile: filtered.profile, sizeScale: filtered.sizeScale };
   }
+  // ?view=summary: the website's slim copy (only the fields the page shows). Default response is unchanged.
+  const SUMMARY_READING_KEYS = ['symbol', 'price_usd', 'priceUsd', 'marketCapUsd', 'mcapUsd', 'liquidityUsd', 'pool_id'];
+  function summaryView(payload, request) {
+    if (request.query.view !== 'summary' || !Array.isArray(payload?.verdicts)) return payload;
+    const verdicts = payload.verdicts.map((verdict) => {
+      const readings = verdict.readings ?? {};
+      const slim = {};
+      for (const key of SUMMARY_READING_KEYS) if (readings[key] != null) slim[key] = readings[key];
+      if (readings.pool && typeof readings.pool === 'object') {
+        slim.pool = { venue: readings.pool.venue, quote: readings.pool.quote, pool: readings.pool.pool };
+      }
+      if (readings.trust && typeof readings.trust === 'object') {
+        slim.trust = { verdict: readings.trust.verdict, status: readings.trust.status };
+      }
+      return { id: verdict.id, lane: verdict.lane, asset: verdict.asset, chain: verdict.chain, label: verdict.label, reason: verdict.reason, action: verdict.action, ts: verdict.ts, readings: slim };
+    });
+    const { board, ...rest } = payload;
+    return { ...rest, verdicts };
+  }
+  // Summary responses are gzipped when the browser accepts it (the public tunnel is slow on big JSON).
+  function sendLane(request, response, payload) {
+    if (request.query.view !== 'summary' || !/\bgzip\b/.test(request.get('accept-encoding') || '')) return response.json(payload);
+    response.set('Content-Type', 'application/json; charset=utf-8');
+    response.set('Content-Encoding', 'gzip');
+    response.set('Vary', 'Accept-Encoding');
+    return response.send(gzipSync(Buffer.from(JSON.stringify(payload))));
+  }
   app.get('/v1/eth/verdicts', async (request, response) => {
     response.set('Cache-Control', 'no-store');
     const data = await readEthFile(ethVerdictsPath);
     if (!data) return response.status(503).json({ error: 'ETH lane verdicts unavailable' });
-    return response.json(riskyLane('eth', data, normalizeRisk(request.query.risk)));
+    return sendLane(request, response, summaryView(riskyLane('eth', data, normalizeRisk(request.query.risk)), request));
   });
   app.get('/v1/eth/leaderboards', async (_request, response) => {
     response.set('Cache-Control', 'no-store');
@@ -284,7 +312,7 @@ export function createDeskApp({ paymentServer, payTo, logLedger, topicId, verdic
     response.set('Cache-Control', 'no-store');
     const data = await readEthFile(priceVerdictsPath);
     if (!data) return response.status(503).json({ error: 'Price lane verdicts unavailable' });
-    return response.json(riskyLane('price', data, normalizeRisk(request.query.risk)));
+    return sendLane(request, response, summaryView(riskyLane('price', data, normalizeRisk(request.query.risk)), request));
   });
   app.get('/v1/oracle', async (request, response) => {
     response.set('Cache-Control', 'no-store');
@@ -340,6 +368,30 @@ export function createDeskApp({ paymentServer, payTo, logLedger, topicId, verdic
 
   // Paid natural-language ask: the model may only cite verdicts that exist
   // in the lane context; anything else degrades to a deterministic answer.
+  const ASK_LABEL_RANK = { HOT: 0, HOT_STRETCHED: 0, TOP_PICK: 0, BUY_ZONE: 0, SHORT_ZONE: 0, SUPPLY: 1, UNTRUSTED: 2, AVOID: 2, COOLED: 3, EXTENDED_DOWN: 3, EXTENDED_UP: 3, WAIT: 4, NO_DATA: 6 };
+  const ASK_GOOD = new Set(['HOT', 'HOT_STRETCHED', 'TOP_PICK', 'SUPPLY', 'BUY_ZONE', 'SHORT_ZONE']);
+  const ASK_BAD = new Set(['AVOID', 'UNTRUSTED']);
+  // Used only when the model is unavailable: answers the kind of question asked, from saved verdicts.
+  function fallbackAnswer(question, context) {
+    const items = [
+      ...context.pools.map((pool) => ({ id: pool.id, asset: pool.pair, label: pool.verdict })),
+      ...context.routes, ...context.eth, ...context.meme, ...context.price,
+    ].filter((item) => item?.id);
+    const seen = new Set();
+    const unique = items.filter((item) => !seen.has(item.id) && seen.add(item.id));
+    const list = (rows) => rows.slice(0, 5).map((row) => `${row.asset} (${row.label}) [${row.id}]`).join('; ');
+    const lead = 'The AI model is unavailable right now, so this is the desk reading its saved verdicts directly.';
+    const wantsAvoid = /avoid|don'?t|shouldn'?t|not buy|stay away|risk|scam|rug|dangerous|bad/i.test(question);
+    if (wantsAvoid) {
+      const bad = unique.filter((row) => ASK_BAD.has(row.label));
+      if (bad.length) return `${lead} Stay away from: ${list(bad)}.`;
+    }
+    const good = unique.filter((row) => ASK_GOOD.has(row.label));
+    if (good.length) return `${lead} What qualifies now: ${list(good)}.`;
+    const waits = unique.filter((row) => row.label === 'WAIT');
+    return waits.length ? `${lead} NOTHING_QUALIFIES right now. Closest: ${list(waits.slice(0, 3))}.` : `${lead} NOTHING_QUALIFIES right now.`;
+  }
+
   async function buildAskContext() {
     const pools = await readPoolSummaries({ path: verdictPath }).catch(() => []);
     const routesRaw = await readEthFile(verdictPath ?? defaultVerdictsPath);
@@ -347,8 +399,22 @@ export function createDeskApp({ paymentServer, payTo, logLedger, topicId, verdic
     const meme = await readEthFile(memeVerdictsPath);
     const price = await readEthFile(priceVerdictsPath);
     const oracle = await readEthFile(oraclePath);
-    const shape = (items) => (Array.isArray(items) ? items : (items?.verdicts ?? [])).slice(0, 25)
-      .map((v) => ({ id: v.id, asset: v.asset, label: v.label, reason: String(v.reason ?? '').slice(0, 160) }));
+    // The model sees each lane's 25 strongest verdicts (picks first, warnings next, plain WAIT/NO_DATA last),
+    // not the first 25 in file order. Names use the ticker when the lane writes "TICKER: reason".
+    const shape = (items) => (Array.isArray(items) ? items : (items?.verdicts ?? []))
+      .map((v, index) => ({ v, index, rank: ASK_LABEL_RANK[v.label] ?? 5 }))
+      .sort((a, b) => a.rank - b.rank || a.index - b.index)
+      .slice(0, 22)
+      .map(({ v }) => {
+        const reason = String(v.reason ?? '').split(' | ')[0];
+        const tickerMatch = reason.match(/^([A-Za-z0-9$.\-]{1,15}):\s+/);
+        return {
+          id: v.id,
+          asset: v.readings?.symbol || (tickerMatch ? tickerMatch[1] : v.asset),
+          label: v.label,
+          reason: (tickerMatch ? reason.slice(tickerMatch[0].length) : reason).slice(0, 100),
+        };
+      });
     const context = {
       pools: pools.map((pool) => ({ id: `lp-${pool.poolId}`, pair: pool.pair, verdict: pool.verdict, apr30: pool.apr30, reason: pool.reason })),
       routes: (Array.isArray(routesRaw) ? routesRaw : []).slice(0, 16)
@@ -365,6 +431,7 @@ export function createDeskApp({ paymentServer, payTo, logLedger, topicId, verdic
     }
     const topPool = pools.find((pool) => pool.verdict === 'TOP_PICK') || pools[0];
     return {
+      context,
       contextText: JSON.stringify(context).slice(0, 12000),
       knownIds,
       topPick: topPool ? `${topPool.pair} (${topPool.verdict}) — ${topPool.reason}` : null,
@@ -425,7 +492,7 @@ export function createDeskApp({ paymentServer, payTo, logLedger, topicId, verdic
   }, paywall, async (_request, response) => {
     const state = requests.getStore();
     try {
-      const { contextText, knownIds, topPick } = await buildAskContext();
+      const { context, contextText, knownIds, topPick } = await buildAskContext();
       let answer = null;
       let modelUsed = false;
       let inferenceCost = null;
@@ -458,9 +525,7 @@ export function createDeskApp({ paymentServer, payTo, logLedger, topicId, verdic
         answer = null;
       }
       if (!answer) {
-        answer = topPick
-          ? `Model unavailable right now. Deterministic fallback from saved verdicts: top route is ${topPick}.`
-          : 'NOTHING_QUALIFIES right now.';
+        answer = fallbackAnswer(state.question, context);
       }
       const citations = [...knownIds].filter((id) => answer.includes(id));
       const result = {
