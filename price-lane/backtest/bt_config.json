@@ -1,0 +1,9 @@
+{
+ "days": 365,
+ "api_spacing_s": 2.0,
+ "daily_lookback_days": 130,
+ "bars4h_lookback_days": 95,
+ "funding_lookback_days": 125,
+ "taker_fee": 0.00045,
+ "bootstrap_iters": 2000
+}

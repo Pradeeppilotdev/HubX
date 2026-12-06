@@ -1,7 +1,14 @@
 config.local.json
+config.local.json*
 data/
 logs/
 out/
 __pycache__/
 *.tmp
 SPEC.md
+SPEC.md*
+backtest/data/
+backtest/binance/
+backtest/out/
+backtest/logs/
+backtest/_*

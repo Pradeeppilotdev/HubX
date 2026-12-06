@@ -58,9 +58,9 @@ def apr(rate, interval_h=1):
 
 
 # ------------------------------------------------------------------ helpers
-def snapshots(c, coin, since):
-    return c.execute("SELECT ts, oi, mark, premium FROM oi_snapshots WHERE coin=? AND ts>=? ORDER BY ts",
-                     (coin, since)).fetchall()
+def snapshots(c, coin, since, until):
+    return c.execute("SELECT ts, oi, mark, premium FROM oi_snapshots WHERE coin=? AND ts>=? AND ts<=? ORDER BY ts",
+                     (coin, since, until)).fetchall()
 
 
 def at_or_before(snaps, ts_list, target, tol):
@@ -107,7 +107,7 @@ def compute(c, coin, ctx, uni_meta, tier, rank, cross, book, st, now, CFG):
     # YTD (kept for leaderboards)
     from datetime import datetime, timezone
     y0 = int(datetime(datetime.fromtimestamp(now / 1000, timezone.utc).year, 1, 1, tzinfo=timezone.utc).timestamp() * 1000)
-    yb = c.execute("SELECT t,o FROM bars WHERE coin=? AND iv='1d' AND t>=? ORDER BY t LIMIT 1", (coin, y0)).fetchone()
+    yb = c.execute("SELECT t,o FROM bars WHERE coin=? AND iv='1d' AND t>=? AND t<=? ORDER BY t LIMIT 1", (coin, y0, now)).fetchone()
     X["ytd"] = mark / yb[1] - 1 if yb else None
     if yb:
         R["ytd"] = {"return": round(X["ytd"], 6), "base_open": yb[1], "since_listing": yb[0] > y0}
@@ -167,8 +167,8 @@ def compute(c, coin, ctx, uni_meta, tier, rank, cross, book, st, now, CFG):
     X.update(t4=t4, ok_long=ok_l, ok_short=ok_s)
 
     # ---- 4a funding
-    hist = [r[0] for r in c.execute("SELECT rate FROM funding WHERE coin=? AND t>=?",
-                                     (coin, now - CFG["funding_lookback_days"] * DAY))]
+    hist = [r[0] for r in c.execute("SELECT rate FROM funding WHERE coin=? AND t>=? AND t<=?",
+                                     (coin, now - CFG["funding_lookback_days"] * DAY, now))]
     f_apr = apr(rate)
     z = z_raw = m = sd = None
     if len(hist) >= T["funding_min_obs"]:
@@ -213,7 +213,7 @@ def compute(c, coin, ctx, uni_meta, tier, rank, cross, book, st, now, CFG):
     X["cross_tag"] = tag
 
     # ---- 4b premium z vs own 15-min snapshots, last 7 d
-    snaps = snapshots(c, coin, now - CFG["oi_keep_days"] * DAY)
+    snaps = snapshots(c, coin, now - CFG["oi_keep_days"] * DAY, now)
     ts_list = [s[0] for s in snaps]
     prem = [s[3] for s in snaps if s[3] is not None and s[0] >= now - T["premium_window_days"] * DAY]
     prem_ts = [s[0] for s in snaps if s[3] is not None]
@@ -275,11 +275,12 @@ def compute(c, coin, ctx, uni_meta, tier, rank, cross, book, st, now, CFG):
         dg_short.append(f"HL shorts paying a premium vs CEX ({R['cross_venue']['spread_pp']:+.0f} pp APR)")
 
     # ---- 4d liquidations (forward-only Binance forceOrder feed; tags -> downgrade only, never block)
-    beats = c.execute("SELECT COUNT(*) FROM liq_heartbeat WHERE minute>=?", ((now - DAY) // 60_000,)).fetchone()[0]
+    beats = c.execute("SELECT COUNT(*) FROM liq_heartbeat WHERE minute>=? AND minute<=?",
+                      ((now - DAY) // 60_000, now // 60_000)).fetchone()[0]
     cov = beats / 1440
     ll, ls = c.execute("SELECT COALESCE(SUM(CASE WHEN liq_side='long' THEN usd END),0), "
-                       "COALESCE(SUM(CASE WHEN liq_side='short' THEN usd END),0) FROM liqs WHERE coin=? AND ts>=?",
-                       (coin, now - DAY)).fetchone()
+                       "COALESCE(SUM(CASE WHEN liq_side='short' THEN usd END),0) FROM liqs WHERE coin=? AND ts>=? AND ts<=?",
+                       (coin, now - DAY, now)).fetchone()
     oi_usd = oi_base * mark
     liq_tag = None
     if cov >= T["liq_min_coverage"]:

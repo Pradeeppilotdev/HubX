@@ -2,6 +2,7 @@
 import math
 from datetime import datetime, timezone
 from store import HOUR, MIN
+import derivs
 
 ZONES = ("BUY_ZONE", "SHORT_ZONE")
 
@@ -23,7 +24,7 @@ def usd(x):
 
 # ------------------------------------------------------------------ trade plan + quality gate (section 8, rev 2)
 def plan(side, X, T):
-    """Entry zone, invalidation (rev 2: trend line +/- 1.5 ATRd or last 4h swing +/- 0.25 ATR4h, whichever is tighter),
+    """Entry zone, invalidation (rev 2: trend line +/- k ATRd or last 4h swing +/- k' ATR4h, whichever is tighter),
     targets, stop %, reward-to-t1 / risk from entry_mid, and the gate verdict."""
     tl, a, lo20, hi20 = X["tl"], X["atrd"], X["lo20"], X["hi20"]
     a4, sl, sh = X.get("atr4") or 0.0, X.get("swing_lo4"), X.get("swing_hi4")
@@ -48,34 +49,121 @@ def plan(side, X, T):
         mid_e = (lo + hi) / 2
         t1, t2 = lo20, max(mid_e - 3.0 * a, mid_e * 0.01)
         risk, reward, reward_t1 = inv - mid_e, mid_e - t2, mid_e - t1
+    full = T.get("deriv_layer") == "full"
+    atr1h = (X.get("deriv") or {}).get("atr1h") if full else None
+    if atr1h and risk < T["deriv_stop_atr1h"] * atr1h:  # section 12: stop >= 1.0 x ATR(14, 1h), never tighter
+        inv = mid_e - T["deriv_stop_atr1h"] * atr1h if side == "long" else mid_e + T["deriv_stop_atr1h"] * atr1h
+        risk = T["deriv_stop_atr1h"] * atr1h
     stop = risk / mid_e
     rr = reward / risk if risk > 0 else None          # gate (rev 3): reward to t2
     rr_t1 = reward_t1 / risk if risk > 0 else None   # t1 stays the take-50% level; reported only
-    ok = room and rr is not None and rr >= T["min_rr"] and stop <= T["max_stop_pct"] / 100
+    t1_move = abs(t1 - mid_e) / mid_e
+    target_ok = (not full) or t1_move >= T["deriv_min_target_pct"] / 100  # section 12: minimum target move or no call
+    ok = room and rr is not None and rr >= T["min_rr"] and stop <= T["max_stop_pct"] / 100 and target_ok
     # entry that would pass the gate. t2 = E +/- 3 ATRd, so R:R to t2 >= k  <=>  |E - inv| <= 3 ATRd / k;
     # stop <= m  <=>  E <= inv / (1 - m) (long) or E >= inv / (1 + m) (short)
     k, m = T["min_rr"], T["max_stop_pct"] / 100
     e_need = min(inv + 3.0 * a / k, inv / (1 - m)) if side == "long" else max(inv - 3.0 * a / k, inv / (1 + m))
-    return dict(lo=lo, hi=hi, mid=mid_e, inv=inv, t1=t1, t2=t2, stop=stop, rr=rr, rr_t1=rr_t1, ok=ok, e_need=e_need, room=room)
+    return dict(lo=lo, hi=hi, mid=mid_e, inv=inv, t1=t1, t2=t2, stop=stop, rr=rr, rr_t1=rr_t1, ok=ok, e_need=e_need, room=room,
+                t1_move=t1_move, target_ok=target_ok, atr1h_floor=bool(atr1h and risk == T["deriv_stop_atr1h"] * atr1h))
 
 
-def gate_wait(side, P, X, ctx_txt):
+def bounce_plan(ref, vlow_bn, px_bn, atr1h_bn, atrd, atr4, hi20, T):
+    """Healthy-bounce long (section 12 addendum): entry at the 1h close, stop below the V low (V low - k x ATR4h, the
+    section-8 swing buffer, never closer than the ATR(14,1h) floor), t1 = 20d high, t2 = entry + 3 ATRd; same gate as
+    every zone plus the minimum target move. Binance-priced inputs are scaled to the trading venue's price."""
+    sc = ref / px_bn if px_bn else 1.0
+    inv = vlow_bn * sc - T["inv_swing_atr4"] * (atr4 or 0.0)
+    a1 = (atr1h_bn or 0.0) * sc
+    if a1 and ref - inv < T["deriv_stop_atr1h"] * a1:
+        inv = ref - T["deriv_stop_atr1h"] * a1
+    risk = ref - inv
+    t1, t2 = hi20, ref + 3.0 * atrd
+    stop = risk / ref
+    rr = (t2 - ref) / risk if risk > 0 else None
+    rr_t1 = (t1 - ref) / risk if risk > 0 else None
+    t1_move = (t1 - ref) / ref
+    ok = risk > 0 and rr >= T["min_rr"] and stop <= T["max_stop_pct"] / 100 and t1_move >= T["deriv_min_target_pct"] / 100
+    return dict(lo=ref, hi=ref, mid=ref, inv=inv, t1=t1, t2=t2, stop=stop, rr=rr, rr_t1=rr_t1, ok=ok, room=risk > 0,
+                t1_move=t1_move, target_ok=t1_move >= T["deriv_min_target_pct"] / 100, e_need=inv / (1 - T["max_stop_pct"] / 100))
+
+
+def bounce_candidate(X, T):
+    D = X.get("deriv")
+    if not D or D["rules"].get("HB") is not True or D.get("vlow") is None or X.get("atrd") is None:
+        return None
+    P = bounce_plan(X["mark"], D["vlow"], D.get("px"), D.get("atr1h"), X["atrd"], X.get("atr4"), X["hi20"], T)
+    txt = (f"healthy bounce: {T['deriv_hb_low_days']}d low set in the last {T['deriv_hb_v_days']}d, price rising off it "
+           f"({T['deriv_l_short']}h), OI falling (shorts closing), spot CVD rising")
+    if not P["ok"]:
+        return gate_wait("long", P, X, txt, T)
+    X["bounce_plan"] = P
+    return "BUY_ZONE", f"{txt}; stop below the V low", False, {"bounce": True}
+
+
+def gate_wait(side, P, X, ctx_txt, T):
     """BUY_ZONE / SHORT_ZONE that fails the trade-quality gate -> WAIT."""
     rr_txt = f"{P['rr']:.2f}" if P["rr"] is not None else "n/a (stop beyond entry)"
     reason = f"{ctx_txt}: setup valid, risk too wide (stop {P['stop'] * 100:.1f}%, R:R to t2 {rr_txt})"
     if not P["room"]:
         reason += "; no room between the entry zone and the invalidation"
+    if not P["target_ok"]:
+        reason += f"; target t1 only {P['t1_move'] * 100:.1f}% away (needs >= {T['deriv_min_target_pct']}%)"
     verb = "buy at <=" if side == "long" else "sell at >="
-    watch = f"a limit {verb} {px(P['e_need'])} (R:R >= 1.5 to t2, stop <= 15% at {px(P['inv'])})"
+    watch = f"a limit {verb} {px(P['e_need'])} (R:R >= {T['min_rr']} to t2, stop <= {T['max_stop_pct']}% at {px(P['inv'])})"
     gap = abs(X["mark"] - P["e_need"]) / X["atrd"]
     return "WAIT", reason, False, {"fails": [("price", watch, P["e_need"], gap)], "gate": True,
                                       "gate_stop_pct": round(P["stop"] * 100, 3),
                                       "gate_rr": round(P["rr"], 3) if P["rr"] is not None else None}
 
 
+def rule_txt(r, T):
+    s, l = T["deriv_l_short"], T["deriv_l_long"]
+    return {"B1": f"price and spot CVD falling ({s}h)", "B2": f"price falling, OI rising, perp CVD falling ({l}h)",
+            "B3": f"price falling, account long/short rising, volume falling ({l}h)",
+            "S1": f"price rising, OI rising, account long/short falling ({l}h)", "S2": f"price and spot CVD rising ({s}h)",
+            "S3": f"BTC price and DVOL rising ({s}h)"}[r]
+
+
+def deriv_gate(side, X, T, ctx_txt):
+    """Section 12: derivatives blocks turn a zone into WAIT; otherwise stash the layer verdict for the action block."""
+    mode = T.get("deriv_layer", "off")
+    if mode == "off":
+        return None
+    blocked, conf, size, widen, unknown, note = derivs.apply(side, X.get("deriv"), mode)
+    X["deriv_verdict"] = {"blocked": blocked, "confirmed": conf, "widen": widen, "unknown": unknown, "note": note,
+                          "size": size if size is not None else T["deriv_size_plain"], "mode": mode,
+                          "stop_mult": T["deriv_size_stop_mult"]}
+    if blocked:
+        txt = "; ".join(rule_txt(b, T) for b in blocked)
+        return "WAIT", f"{ctx_txt}: setup valid, derivatives block {', '.join(blocked)} ({txt})", False, \
+            {"fails": [("downgrade", f"derivatives block {', '.join(blocked)}: {txt}", None, 1.0)], "deriv_block": blocked}
+    return None
+
+
+def deriv_suffix(X):
+    dv = X.get("deriv_verdict")
+    if not dv or dv["mode"] != "full":
+        return ""
+    if dv["note"].startswith("derivatives layer inert"):
+        return "; derivatives: inert (no Binance perp data)"
+    t = f"; derivatives: {dv['note']}"
+    if dv["size"] < 1 or dv["widen"]:
+        k = dv["stop_mult"]
+        t += f", size x {dv['size'] / (k if dv['widen'] else 1):.2f}" + (f" (stop widened {k}x)" if dv["widen"] else "")
+    return t
+
+
 # ------------------------------------------------------------------ decision table (first match wins)
 def candidate(coin, X, pub, T):
     """Returns (label, reason, immediate, extra). `pub` = currently published label (for leave-buffers)."""
+    X["deriv_verdict"] = None
+    X["bounce_plan"] = None
+    long_mode = T.get("long_mode", "trend")
+    if long_mode == "bounce" and not (X.get("ctx_missing") or X["n_daily"] < T["min_daily_candles"]):
+        b = bounce_candidate(X, T)
+        if b:
+            return b
     if X.get("ctx_missing") or X["n_daily"] < T["min_daily_candles"]:
         return "NO_DATA", f"not enough history ({X['n_daily']} closed daily candles, need {T['min_daily_candles']})", True, {}
     tr, d, tl, a = X["trend"], X["dist"], X["tl"], X["atrd"]
@@ -96,9 +184,12 @@ def candidate(coin, X, pub, T):
         if not X["short_block"] and in_band and X["ok_short"] and not X["dg_short"]:
             P = plan("short", X, T)
             if not P["ok"]:
-                return gate_wait("short", P, X, f"downtrend ({slope}), retesting the trend line ({d:+.2f} ATR)")
+                return gate_wait("short", P, X, f"downtrend ({slope}), retesting the trend line ({d:+.2f} ATR)", T)
+            dv = deriv_gate("short", X, T, f"downtrend ({slope}), retesting the trend line ({d:+.2f} ATR)")
+            if dv:
+                return dv
             return "SHORT_ZONE", (f"downtrend ({slope}), price retesting the trend line from below "
-                                  f"({d:+.2f} ATR){tag_txt}{warm_txt}"), False, {}
+                                  f"({d:+.2f} ATR){tag_txt}{warm_txt}{deriv_suffix(X)}"), False, {}
         # 4. EXTENDED_DOWN
         ext_dn = T["extended_down_hold"] if pub == "EXTENDED_DOWN" else -T["extended_dist"]
         if d < ext_dn:
@@ -139,11 +230,19 @@ def candidate(coin, X, pub, T):
         if not fails:
             P = plan("long", X, T)
             if not P["ok"]:
-                return gate_wait("long", P, X, f"uptrend ({slope}), pulled back {X['pull']:.1f} ATR ({d:+.2f} ATR)")
+                return gate_wait("long", P, X, f"uptrend ({slope}), pulled back {X['pull']:.1f} ATR ({d:+.2f} ATR)", T)
+            dv = deriv_gate("long", X, T, f"uptrend ({slope}), pulled back {X['pull']:.1f} ATR ({d:+.2f} ATR)")
+            if dv:
+                return dv
+            if long_mode != "trend":
+                why = "only healthy-bounce longs are published" if long_mode == "bounce" else "longs paused"
+                return "WAIT", (f"uptrend ({slope}), pulled back {X['pull']:.1f} ATR ({d:+.2f} ATR): trend-pullback longs are "
+                                f"off ({why}; backtest: negative edge after costs){tag_txt}"), False, \
+                    {"fails": [("downgrade", f"trend-pullback longs off ({why})", None, 1.0)]}
             # 7. BUY_ZONE (+ when volume waking: reason text only)
             plus = " (BUY_ZONE+)" if X["wake"] else ""
             return "BUY_ZONE", (f"uptrend ({slope}), pulled back {X['pull']:.1f} ATR to the trend line "
-                                f"({d:+.2f} ATR){plus}{tag_txt}{warm_txt}"), False, {}
+                                f"({d:+.2f} ATR){plus}{tag_txt}{warm_txt}{deriv_suffix(X)}"), False, {}
         # 8. WAIT
         return "WAIT", f"uptrend ({slope}), but {fails[0][1]}{tag_txt}{warm_txt}", False, {"fails": fails}
 
@@ -156,8 +255,17 @@ def candidate(coin, X, pub, T):
 # ------------------------------------------------------------------ action blocks (section 8)
 def zone_action(coin, side, X, now, T):
     book, maj = X["book"], X["maj"]
-    P = plan(side, X, T)
+    P = X["bounce_plan"] if side == "long" and X.get("bounce_plan") else plan(side, X, T)
     lo, hi, inv, t1, t2, stop = P["lo"], P["hi"], P["inv"], P["t1"], P["t2"], P["stop"]
+    dv = X.get("deriv_verdict")
+    size_mult, rr2, rr1 = 1.0, P["rr"], P["rr_t1"]
+    if dv:
+        size_mult = dv["size"]
+        if dv["widen"]:  # size-only reading: stop distance x k, size cut so the $ risk is unchanged
+            k = T["deriv_size_stop_mult"]
+            inv = P["mid"] - k * (P["mid"] - inv) if side == "long" else P["mid"] + k * (inv - P["mid"])
+            stop, size_mult = stop * k, size_mult / k
+            rr2, rr1 = rr2 / k, rr1 / k
     if side == "long":
         size_k, trunc_k = "max_buy_usd_1pct", "buy_depth_truncated_1pct"
         steps = ["place limit buy inside entry_zone", f"stop at invalidation {px(inv)}",
@@ -171,12 +279,22 @@ def zone_action(coin, side, X, now, T):
     size = book.get(size_k, 0.0) if book.get("status") == "OK" else 0.0
     act = {"venue": "hyperliquid", "market": coin, "side": side,
            "entry_zone": [px(lo), px(hi)], "invalidation": px(inv), "targets": [px(t1), px(t2)],
-           "stop_distance_pct": round(stop * 100, 3), "reward_to_t1_over_risk": round(P["rr_t1"], 3),
-           "reward_to_t2_over_risk": round(P["rr"], 3),
+           "stop_distance_pct": round(stop * 100, 3), "reward_to_t1_over_risk": round(rr1, 3),
+           "reward_to_t2_over_risk": round(rr2, 3), "size_multiplier": round(size_mult, 4),
            "max_size_usd_1pct": round(size, 2), "depth_truncated": bool(book.get(trunc_k, False)),
            "leverage_cap": cap, "suggested_leverage": min(cap, 3),
            "risk_note": f"<= 2% of account at risk if invalidation hits: size = 0.02*account / {stop:.4f}",
            "steps": steps, "issued_at": iso(now), "valid_until": iso(now + 24 * HOUR), "tags": []}
+    if side == "long" and X.get("bounce_plan"):
+        act["setup"] = "healthy_bounce"
+        act["steps"][0] = "buy at the 1h close (entry_zone = that price)"
+    if dv:
+        act["derivatives"] = {"verdict": "confirmed" if dv["confirmed"] else "plain", "confirmed_by": dv["confirmed"],
+                              "note": dv["note"], "inputs_unknown": dv["unknown"], "stop_widened": dv["widen"],
+                              "size_multiplier": round(size_mult, 4), "exit_review": "re-check " +
+                              ("B1" if side == "long" else "S2") + " at each closed 4h checkpoint"}
+        if size_mult < 1:
+            act["risk_note"] += f"; derivatives: size x {size_mult:.2f}"
     if maj and book.get("status") == "OK":
         k = "max_buy_usd_0p5pct" if side == "long" else "max_sell_usd_0p5pct"
         act["max_size_usd_0p5pct"] = book.get(k)
