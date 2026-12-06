@@ -1,4 +1,4 @@
-"""SPEC section 9: episodes, honest scoring, track record. Also the append-only out/episodes.jsonl.
+"""Episodes, honest scoring, track record. Also the append-only out/episodes.jsonl.
 
 Rules kept here:
 - One row per EPISODE (from a published verdict change until the next one), never per 15-min tick.

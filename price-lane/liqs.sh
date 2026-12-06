@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Liquidation feed (SPEC 4d), restarts on disconnect. Start with:
+# Liquidation feed, restarts on disconnect. Start with:
 #   tmux new-session -d -s price-liqs ~/hubx/price-lane/liqs.sh
 cd "$(dirname "$0")"
 mkdir -p logs data

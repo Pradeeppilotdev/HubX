@@ -1,4 +1,4 @@
-"""SPEC sections 3, 4a-4c, 5: readings per coin. Pure computation over the store; no API calls."""
+"""Readings per coin. Pure computation over the store; no API calls."""
 import bisect, math
 from store import HOUR, DAY, closed_bars
 
@@ -58,9 +58,9 @@ def apr(rate, interval_h=1):
 
 
 # ------------------------------------------------------------------ helpers
-def snapshots(c, coin, since):
-    return c.execute("SELECT ts, oi, mark, premium FROM oi_snapshots WHERE coin=? AND ts>=? ORDER BY ts",
-                     (coin, since)).fetchall()
+def snapshots(c, coin, since, until):
+    return c.execute("SELECT ts, oi, mark, premium FROM oi_snapshots WHERE coin=? AND ts>=? AND ts<=? ORDER BY ts",
+                     (coin, since, until)).fetchall()
 
 
 def at_or_before(snaps, ts_list, target, tol):
@@ -107,7 +107,7 @@ def compute(c, coin, ctx, uni_meta, tier, rank, cross, book, st, now, CFG):
     # YTD (kept for leaderboards)
     from datetime import datetime, timezone
     y0 = int(datetime(datetime.fromtimestamp(now / 1000, timezone.utc).year, 1, 1, tzinfo=timezone.utc).timestamp() * 1000)
-    yb = c.execute("SELECT t,o FROM bars WHERE coin=? AND iv='1d' AND t>=? ORDER BY t LIMIT 1", (coin, y0)).fetchone()
+    yb = c.execute("SELECT t,o FROM bars WHERE coin=? AND iv='1d' AND t>=? AND t<=? ORDER BY t LIMIT 1", (coin, y0, now)).fetchone()
     X["ytd"] = mark / yb[1] - 1 if yb else None
     if yb:
         R["ytd"] = {"return": round(X["ytd"], 6), "base_open": yb[1], "since_listing": yb[0] > y0}
@@ -134,8 +134,9 @@ def compute(c, coin, ctx, uni_meta, tier, rank, cross, book, st, now, CFG):
         trend = "RANGE"
     st["trend"] = trend
     R["trend"] = {"state": trend, "slope_pct_day": round((math.exp(b) - 1) * 100, 4), "tau": round(tau, 4),
-                  "tau_enter": enter, "tau_stay": stay, "previous": prev, "trend_line_now": tl, "days": len(win)}
+                  "previous": prev, "trend_line_now": tl, "days": len(win)}
     X.update(trend=trend, tau=tau, slope=math.exp(b) - 1, tl=tl, tau_enter=enter)
+    X.setdefault("internal", {}).update(tau_enter=enter, tau_stay=stay)  # thresholds: internal log only
 
     # ---- 3b volatility
     atrd = wilder_atr(d1[-T["atr_seed_days"]:], T["atr_period"])
@@ -167,8 +168,8 @@ def compute(c, coin, ctx, uni_meta, tier, rank, cross, book, st, now, CFG):
     X.update(t4=t4, ok_long=ok_l, ok_short=ok_s)
 
     # ---- 4a funding
-    hist = [r[0] for r in c.execute("SELECT rate FROM funding WHERE coin=? AND t>=?",
-                                     (coin, now - CFG["funding_lookback_days"] * DAY))]
+    hist = [r[0] for r in c.execute("SELECT rate FROM funding WHERE coin=? AND t>=? AND t<=?",
+                                     (coin, now - CFG["funding_lookback_days"] * DAY, now))]
     f_apr = apr(rate)
     z = z_raw = m = sd = None
     if len(hist) >= T["funding_min_obs"]:
@@ -190,10 +191,10 @@ def compute(c, coin, ctx, uni_meta, tier, rank, cross, book, st, now, CFG):
     st["crowded_long"], st["crowded_short"] = crowded_l, crowded_s
     R["funding"] = {"status": "OK" if z is not None else "WARMING_UP", "rate_1h": rate, "apr_pct": round(f_apr, 2),
                     "z": round(z, 3) if z is not None else None, "z_raw_no_floor": round(z_raw, 3) if z_raw is not None else None,
-                    "mean_30d": m, "sd_30d": sd, "std_floor": T["funding_std_floor"], "n_obs": len(hist),
-                    "apr_band_long": band_l, "apr_band_short": band_s,
+                    "mean_30d": m, "sd_30d": sd, "n_obs": len(hist),
                     "crowded_long": crowded_l, "crowded_short": crowded_s}
     X.update(z=z, f_apr=f_apr, crowded_l=crowded_l, crowded_s=crowded_s)
+    X.setdefault("internal", {}).update(funding_std_floor=T["funding_std_floor"], apr_band_long=band_l, apr_band_short=band_s)
 
     # cross-venue (predictedFundings)
     others = {}
@@ -213,7 +214,7 @@ def compute(c, coin, ctx, uni_meta, tier, rank, cross, book, st, now, CFG):
     X["cross_tag"] = tag
 
     # ---- 4b premium z vs own 15-min snapshots, last 7 d
-    snaps = snapshots(c, coin, now - CFG["oi_keep_days"] * DAY)
+    snaps = snapshots(c, coin, now - CFG["oi_keep_days"] * DAY, now)
     ts_list = [s[0] for s in snaps]
     prem = [s[3] for s in snaps if s[3] is not None and s[0] >= now - T["premium_window_days"] * DAY]
     prem_ts = [s[0] for s in snaps if s[3] is not None]
@@ -249,12 +250,12 @@ def compute(c, coin, ctx, uni_meta, tier, rank, cross, book, st, now, CFG):
         mstate = ("NEW_LONGS" if p_up and o_up else "SHORT_COVERING" if p_up and o_dn else
                   "NEW_SHORTS" if p_dn and o_up else "LONGS_CLOSING" if p_dn and o_dn else "NEUTRAL")
         R["oi_matrix"] = {"status": "OK", "state": mstate, "d_oi_base_24h": round(d_oi, 5), "d_oi_usd_24h": round(d_oi_usd, 5),
-                          "d_px_24h": round(d_px, 5), "oi_threshold": round(oi_th, 5), "oi_threshold_source": src,
-                          "px_threshold": round(px_th, 5), "history_h": round(span_h, 2)}
+                          "d_px_24h": round(d_px, 5), "history_h": round(span_h, 2)}
+        X.setdefault("internal", {}).update(oi_threshold=round(oi_th, 5), oi_threshold_source=src, px_threshold=round(px_th, 5))
         X.update(oi_ok=True, d_px=d_px, d_oi=d_oi, o_up=o_up, p_dn=p_dn, px_flat=abs(d_px) < px_th, mstate=mstate)
     else:
         R["oi_matrix"] = {"status": "WARMING_UP", "state": "WARMING_UP", "history_h": round(span_h, 2),
-                          "note": "needs 24h of own 15-min OI snapshots"}
+                          "note": "needs a full day of this coin's own open-interest snapshots"}
         X.update(oi_ok=False, mstate="WARMING_UP", o_up=False, p_dn=False, px_flat=False)
 
     # ---- 4e blocks and downgrades
@@ -275,11 +276,12 @@ def compute(c, coin, ctx, uni_meta, tier, rank, cross, book, st, now, CFG):
         dg_short.append(f"HL shorts paying a premium vs CEX ({R['cross_venue']['spread_pp']:+.0f} pp APR)")
 
     # ---- 4d liquidations (forward-only Binance forceOrder feed; tags -> downgrade only, never block)
-    beats = c.execute("SELECT COUNT(*) FROM liq_heartbeat WHERE minute>=?", ((now - DAY) // 60_000,)).fetchone()[0]
+    beats = c.execute("SELECT COUNT(*) FROM liq_heartbeat WHERE minute>=? AND minute<=?",
+                      ((now - DAY) // 60_000, now // 60_000)).fetchone()[0]
     cov = beats / 1440
     ll, ls = c.execute("SELECT COALESCE(SUM(CASE WHEN liq_side='long' THEN usd END),0), "
-                       "COALESCE(SUM(CASE WHEN liq_side='short' THEN usd END),0) FROM liqs WHERE coin=? AND ts>=?",
-                       (coin, now - DAY)).fetchone()
+                       "COALESCE(SUM(CASE WHEN liq_side='short' THEN usd END),0) FROM liqs WHERE coin=? AND ts>=? AND ts<=?",
+                       (coin, now - DAY, now)).fetchone()
     oi_usd = oi_base * mark
     liq_tag = None
     if cov >= T["liq_min_coverage"]:

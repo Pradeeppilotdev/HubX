@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""HubX PRICE LANE: one full pass (SPEC.md sections 1-8, 11). One process, sequential per-coin loop.
+"""HubX PRICE LANE: one full pass . One process, sequential per-coin loop.
 
 Outputs (atomic writes):
   out/verdicts.json      same top-level shape as eth-trading (generated_at, chain, board, count, verdicts[])
@@ -13,7 +13,7 @@ from datetime import datetime, timezone
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from store import Api, open_db, kv_get, kv_set, state_get, state_set, topup_bars, topup_funding, funding_last, \
     prune_bars, closed_bars, DAY, HOUR, MIN
-import engine, decide, track
+import engine, decide, track, bnfeed
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 DATA, OUT, LOGS = (os.path.join(ROOT, d) for d in ("data", "out", "logs"))
@@ -57,7 +57,7 @@ def is_stable(name, ctx):
 
 
 def universe(c, meta, ctxs, cross, now):
-    """Section 1: top-N by dayNtlVlm, refreshed once a day at 00:05 UTC. Delisted, hyperp/pre-launch, stables excluded."""
+    """Universe: top-N by dayNtlVlm, refreshed once a day at 00:05 UTC. Delisted, hyperp/pre-launch, stables excluded."""
     today = datetime.fromtimestamp(now / 1000, timezone.utc)
     live = {u["name"]: i for i, u in enumerate(meta["universe"]) if not u.get("isDelisted")}
     uni = kv_get(c, "universe")
@@ -99,6 +99,25 @@ def tier_of(c, coin, now):
     return "ALT"
 
 
+def exit_review(n, label, reason, action, st, d, hour):
+    """Derivatives layer: an open zone is re-checked at each closed 4h checkpoint (B1 for longs, S2 for shorts); if it fires the
+    exit is flagged for review until the zone ends."""
+    pub = st.get("published") or {}
+    er = st.get("exit_review")
+    if er and er.get("since") != pub.get("since"):
+        st.pop("exit_review", None)
+        er = None
+    if label in decide.ZONES and d and hour is not None and hour % (4 * HOUR) == 0:
+        rule = "B1" if label == "BUY_ZONE" else "S2"
+        if d["rules"].get(rule) is True and not er:
+            er = {"since": pub.get("since"), "rule": rule, "at": decide.iso(hour)}
+            st["exit_review"] = er
+    if er and label in decide.ZONES and action:
+        action = dict(action, exit_review=f"{er['rule']} fired at the {er['at']} 4h checkpoint: review the exit")
+        reason += f"; exit review: {er['rule']} fired at the 4h checkpoint"
+    return reason, action
+
+
 def main():
     t0 = time.time()
     api = Api(CFG["api_spacing_s"])
@@ -117,13 +136,22 @@ def main():
     c.execute("DELETE FROM oi_snapshots WHERE ts<?", (now - CFG["oi_keep_days"] * DAY,))
     c.commit()
 
+    # derivatives layer: Binance/Deribit top-up + layer verdicts at the latest closed 1h bar (once per hour)
+    dlayer, dl_hour = {}, None
+    if T.get("deriv_layer", "off") != "off":
+        try:
+            dlayer, dl_hour = bnfeed.layer(c, coins, now, T, os.path.join(ROOT, "backtest", "data", "bn.sqlite"),
+                                           os.path.join(ROOT, "backtest", "binance", "manifest.json"))
+        except Exception:
+            log.exception("derivatives layer: derivatives layer failed this pass; zones run without it (inert)")
+
     today0 = now - now % DAY
     y0 = int(datetime(datetime.fromtimestamp(now / 1000, timezone.utc).year, 1, 1, tzinfo=timezone.utc).timestamp() * 1000)
     after_0005 = now - today0 >= 5 * MIN
     verdicts, X_by, lb_rows = [], {}, []
     for rank, n in enumerate(coins, 1):
         ctx = ctxs[live[n]]
-        # ---- data pulls (section 2): cached, topped up
+        # ---- data pulls: cached, topped up
         try:
             last_d = c.execute("SELECT MAX(t) FROM bars WHERE coin=? AND iv='1d'", (n,)).fetchone()[0]
             if last_d is None or (last_d < today0 and after_0005):
@@ -149,13 +177,21 @@ def main():
                     {"venue": "hyperliquid", "market": n, "instruction": "no new position",
                      "if_holding": "no reading yet: keep your own stop"}, {}, {}
             else:
+                X["deriv"] = dlayer.get(n)
                 label, reason, action, hyst, extra = decide.publish(n, X, st, now, T)
+                reason, action = exit_review(n, label, reason, action, st, dlayer.get(n), dl_hour)
             R["hysteresis"] = hyst
+            if T.get("deriv_layer", "off") != "off":
+                d = dlayer.get(n)
+                R["derivatives"] = {"status": "INERT" if not d or not d["known"] else "OK",
+                                    "evaluated_bar_close": decide.iso(dl_hour) if dl_hour else None,
+                                    "rules": d["rules"] if d else None, "atr1h": d["atr1h"] if d else None,
+                                    "note": "UNKNOWN (null) = an input is missing; such a rule never fires"}
         except Exception as e:
             log.exception("assess failed for %s", n)
             R, X, extra, hyst = {}, {}, {}, {}
             label, reason, action = "NO_DATA", f"error computing readings ({e})", None
-        # ---- episodes (section 9): one per published verdict change
+        # ---- episodes: one per published verdict change
         pubd = st.get("published")
         if pubd and st.get("episode_since") != pubd["since"]:
             first_ever = st.get("episode_since") is None and pubd["since"] < now
@@ -192,6 +228,12 @@ def main():
     summ = decide.summary(verdicts, X_by, T, ts)
     summ["universe"] = {"date": uni["date"], "size": len(coins), "excluded_from_top": uni.get("excluded_from_top", {}),
                         "retired": uni.get("retired", [])}
+    # threshold numbers behind the public reasons: internal log only (logs/ is never synced or committed)
+    with open(os.path.join(LOGS, "reason_detail.jsonl"), "w") as fh:
+        for v in verdicts:
+            Xv = X_by.get(v["asset"]) or {}
+            fh.write(json.dumps({"ts": ts, "asset": v["asset"], "label": v["label"], "detail": Xv.get("detail", []),
+                                 "thresholds": Xv.get("internal", {})}, default=str) + "\n")
     for v in verdicts:
         v.pop("_extra", None)
     vbytes = write_json(os.path.join(OUT, "verdicts.json"),
