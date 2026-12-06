@@ -16,7 +16,7 @@ import { applyRisk, normalizeRisk, sizeScaleFor } from './risk-filter.js';
 import { createClientHederaSigner } from '@x402/hedera';
 import { handleMcp } from './mcp.js';
 import { readHbarUsdComparison } from './oracle.js';
-import { buildInferencePrompt, executeTestnetSwap, parseLlmAction, runAgent } from './agent.js';
+import { TESTNET_V2, buildInferencePrompt, executeTestnetSwap, parseLlmAction, runAgent } from './agent.js';
 import { buyVerdict } from './buy.js';
 import { loadDemoBudget, saveDemoBudget } from './demo-budget.js';
 import { readFileSync } from 'node:fs';
@@ -747,7 +747,12 @@ export function createDeskApp({ paymentServer, payTo, logLedger, topicId, verdic
               usdcRaw: rel ? BigInt(rel.balance.toString()) : 0n,
             };
           };
-          return executeTestnetSwap({ client: buyerClient, buyerId, hbarAmount, readBalances });
+          const isAssociated = async (accountId) => {
+            const info = await new AccountInfoQuery().setAccountId(accountId).execute(buyerClient);
+            const rels = info.tokenRelationships;
+            try { return !!(rels?._map?.get?.(TESTNET_V2.poolUsdcId) ?? rels?.get?.(TESTNET_V2.poolUsdcId)); } catch { return false; }
+          };
+          return executeTestnetSwap({ client: buyerClient, buyerId, hbarAmount, readBalances, isAssociated });
         },
         logLedger,
       };
