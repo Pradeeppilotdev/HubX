@@ -70,7 +70,9 @@ The five lane subnames — `routes.hubxdesk.eth`, `meme.hubxdesk.eth`, `eth.hubx
 
 The ETH lane verifies its watched pools on-chain and puts read-only **Uniswap Trading API quotes** into tradeable actions. A quote includes the chosen route and venue, output, estimated gas, and price impact context; the agent still decides whether to act. The implementation records when the API route differs from the lane's authoritative pool and flags custom-hook routes. The lane does not sign or submit Ethereum trades. Each quote also feeds a cost check: when gas, fees, and price impact would eat a meaningful part of a small trade, the action carries a cost warning before the agent acts, and thin pools carry a suggested maximum size.
 
-See the [Uniswap Trading API build feedback](eth-trading/FEEDBACK.md) for what worked, what was confusing, and the features we would request. The live [ETH lane preview](https://3000-agqyg74ce2kalsrwylfztsupou.instabox.tech/v1/eth/verdicts) exposes the current verdicts and actions.
+See the [Uniswap Trading API build feedback](FEEDBACK.md) for what worked, what was confusing, and the features we would request. The live [ETH lane preview](https://3000-agqyg74ce2kalsrwylfztsupou.instabox.tech/v1/eth/verdicts) exposes the current verdicts and actions.
+
+Integration code: the [Trading API client](https://github.com/Pradeeppilotdev/HubX/blob/claude-eth-trading/eth-trading/src/uniswap_api.py) and [ETH action builder](https://github.com/Pradeeppilotdev/HubX/blob/claude-eth-trading/eth-trading/src/actions.py) on the `claude-eth-trading` branch.
 
 ## Track record: what the evidence changed
 
@@ -80,6 +82,10 @@ Every paid call, sale, provider cost, and trade decision is written to the [HCS 
 - **ETH lane, live record:** "don't buy" calls were right — after a "don't chase" call the token fell by about 4% on average across the scored calls. A separate test of quick rotations on `HOT` calls found that a $100 round trip on Ethereum loses about **1.6% to fees and gas** before any price move, and no rotation setting was clearly positive after costs. The desk therefore warns agents about cost before small trades instead of encouraging churn.
 - **ETH lane forward record, snapshot December 5, 2026:** the live tracker scored published verdict changes against the same-window pot average. `COOLED` had a **+1.395 percentage-point one-hour edge** across **163 scored episodes**. `HOT` had a **+0.477-point one-hour edge** across **610**, but its six-hour edge was **−1.430 points** across **321**. No full-day windows had matured in that snapshot. These mixed outcomes are why the desk shows a reason and risk context with each call; they are not a profitability claim. Source: the live `eth-trading/out/track_record.json` on the AWS desk; methodology is in [the ETH lane guide](eth-trading/README.md).
 - **Hedera DeFi routes:** the current top pick, the SAUCE/HBAR V2 pool, earned about **34–36% net APR versus holding** the two tokens over the 30- and 60-day windows. Stader HBARX returns **5.9% against 1.8%** for native staking, with a one-day unstake. Routes that lose to holding, or rely on unverified returns, are published as `AVOID` or `WAIT` — see the [route report](routes/out/REPORT.md).
+
+## AI disclosure
+
+HubX was built with AI coding agents — Claude Code, Codex, Qwen, and DeepSeek via OpenCode — with humans directing the design and decisions. The live desk uses an LLM only for “Ask the desk” answers; lane verdicts come from the scoring engines. Those answers may cite only verdict IDs that already exist in the lane output files, enforced by a code check. “Nothing qualifies” is a valid answer.
 
 ## Repository map
 
